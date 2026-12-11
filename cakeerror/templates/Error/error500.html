@@ -1,0 +1,6 @@
+{{- assign "title" .message -}}
+<h1 class="h2">{{.message}}</h1>
+<p class="error lead"><strong>Error: </strong>An Internal Error Has Occurred.</p>
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

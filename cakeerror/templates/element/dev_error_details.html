@@ -1,0 +1,21 @@
+<section class="mt-4" aria-labelledby="error-details">
+  <h2 class="h5" id="error-details">Details</h2>
+  <dl class="row">
+    <dt class="col-sm-2">Status</dt>
+    <dd class="col-sm-10">{{.code}}</dd>
+    <dt class="col-sm-2">Request</dt>
+    <dd class="col-sm-10"><code>{{.url}}</code></dd>
+  </dl>
+  {{- if .chain}}
+  <h3 class="h6">Error chain</h3>
+  <ol class="list-group list-group-numbered mb-3">
+    {{- range .chain}}
+    <li class="list-group-item"><code>{{.Type}}</code>: {{.Message}}</li>
+    {{- end}}
+  </ol>
+  {{- end}}
+  {{- with .trace}}
+  <h3 class="h6">Stack</h3>
+  <pre class="border rounded p-3 bg-body-tertiary"><code>{{.}}</code></pre>
+  {{- end}}
+</section>

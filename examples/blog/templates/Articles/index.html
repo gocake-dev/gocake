@@ -1,0 +1,38 @@
+{{assign "title" "Articles"}}
+<h1>Articles</h1>
+<div class="table-responsive">
+<table class="table align-middle">
+  <thead>
+  <tr>
+    <th>{{(paginator).Sort "title"}}</th>
+    <th>{{(paginator).Sort "created"}}</th>
+    {{- if (identity).IsLoggedIn}}
+    <th>Actions</th>
+    {{- end}}
+  </tr>
+  </thead>
+  <tbody>
+  {{range .articles.Items}}
+  <tr>
+    <td><a href="/articles/view/{{.Slug}}">{{.Title}}</a></td>
+    <td>{{.Created.Format "2006-01-02 15:04"}}</td>
+    {{- if (identity).IsLoggedIn}}
+    <td>
+      <a class="btn btn-sm btn-outline-primary" href="/articles/edit/{{.Slug}}">Edit</a>
+      {{(form).Create nil "url" (printf "/articles/delete/%s" .Slug) "class" "d-inline"}}{{(form).Button "Delete" "class" "btn btn-sm btn-outline-danger" "confirm" (printf "Delete %q?" .Title)}}{{(form).End}}
+    </td>
+    {{- end}}
+  </tr>
+  {{else}}
+  <tr><td colspan="2">No articles yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<nav aria-label="Pages">
+<ul class="pagination">
+  {{(paginator).Prev "« previous"}}
+  {{(paginator).Numbers}}
+  {{(paginator).Next "next »"}}
+</ul>
+</nav>

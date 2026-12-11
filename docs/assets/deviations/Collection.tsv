@@ -1,0 +1,3 @@
+Collection/CollectionTest::testWhenZero	When takes a Go bool: PHP truthiness of a non-boolean condition (0) has no Go counterpart; the callback-or-not behaviour is ported in TestWhenUnless
+Collection/CollectionTest::testUnlessNull	Unless takes a Go bool: PHP truthiness of null has no Go counterpart; the behaviour is ported in TestWhenUnless
+Collection/CollectionTest::testUnlessEmptyString	Unless takes a Go bool: PHP truthiness of an empty string has no Go counterpart; the behaviour is ported in TestWhenUnless

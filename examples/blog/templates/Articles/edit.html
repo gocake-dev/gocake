@@ -1,0 +1,12 @@
+{{assign "title" "Edit Article"}}
+<h1>Edit Article</h1>
+<div class="articles form">
+  {{(form).Create .article}}
+  <fieldset>
+    {{(form).Control "title"}}
+    {{(form).Control "body" "rows" "3"}}
+    {{(form).Control "tag_string" "type" "text" "label" "Tags"}}
+  </fieldset>
+  {{(form).Button "Save Article"}}
+  {{(form).End}}
+</div>

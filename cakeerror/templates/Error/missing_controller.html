@@ -1,0 +1,7 @@
+{{- assign "title" "Missing Controller" -}}
+<h1 class="h2">Missing Controller</h1>
+<p class="error lead"><strong>Error: </strong><em>{{.pluginDot}}{{.controllerClass}}</em> could not be found.</p>
+<p>Create the class <em>{{.controllerClass}}</em> in your application's controllers package.</p>
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

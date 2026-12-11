@@ -1,0 +1,35 @@
+package {{.Package}}
+
+import (
+	"context"
+
+	"github.com/gocake-dev/gocake/form"
+	"github.com/gocake-dev/gocake/validation"
+)
+
+// {{.Name}}Form is a modelless form.
+type {{.Name}}Form struct {
+	form.Form
+}
+
+// New{{.Name}}Form returns the {{.Name}} form with its schema, default
+// validator and submission handler wired.
+func New{{.Name}}Form() *{{.Name}}Form {
+	f := &{{.Name}}Form{}
+	f.BuildSchema = f.buildSchema
+	f.BuildValidators = map[string]func(*validation.Validator){
+		form.DefaultValidator: f.validationDefault,
+	}
+	f.Process = f.process
+	return f
+}
+
+func (f *{{.Name}}Form) buildSchema(s *form.Schema) *form.Schema {
+	return s
+}
+
+func (f *{{.Name}}Form) validationDefault(v *validation.Validator) {}
+
+func (f *{{.Name}}Form) process(_ context.Context, _ map[string]any) (bool, error) {
+	return true, nil
+}

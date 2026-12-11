@@ -1,0 +1,13 @@
+package {{.Package}}
+
+import (
+	"github.com/gocake-dev/gocake/database"
+)
+
+// {{.Name}}Enum is a backed string enum implementing database.Enum.
+type {{.Name}}Enum string
+
+// EnumCases returns every valid case of {{.Name}}Enum.
+func ({{.Name}}Enum) EnumCases() []database.EnumCase[{{.Name}}Enum] {
+	return nil
+}

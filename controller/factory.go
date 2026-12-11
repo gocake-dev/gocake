@@ -1,0 +1,478 @@
+package controller
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/routing"
+	"github.com/gocake-dev/gocake/view"
+)
+
+// Factory finds the controller for a request and invokes its action,
+// CakePHP's ControllerFactory. Go cannot load a class by name, so the
+// application registers a constructor for each controller under the name
+// CakePHP would derive the class from: "Articles", "Admin/Articles" for a
+// prefix, "Blog.Articles" for a plugin. A Factory is a cakehttp.Handler,
+// the end of the middleware queue.
+type Factory struct {
+	controllers map[string]func() Controller
+	components  map[string]ComponentFactory
+	templates   *view.Templates
+}
+
+// NewFactory returns a factory with no controllers.
+func NewFactory() *Factory {
+	return &Factory{controllers: map[string]func() Controller{}}
+}
+
+// registeredName matches "[Plugin.][Prefix/...]Name": each part starts with
+// an upper-case letter.
+var registeredName = regexp.MustCompile(`^(?:[A-Z][A-Za-z0-9_]*(?:/[A-Z][A-Za-z0-9_]*)?\.)?(?:[A-Z][A-Za-z0-9_]*/)*[A-Z][A-Za-z0-9_]*$`)
+
+// Register adds a controller constructor under name. Registering is part
+// of the application's start-up, so an invalid or duplicate name, or a nil
+// constructor, panics.
+func (f *Factory) Register(name string, newController func() Controller) *Factory {
+	if !registeredName.MatchString(name) {
+		panic(fmt.Sprintf("controller: invalid controller name %q", name))
+	}
+	if newController == nil {
+		panic(fmt.Sprintf("controller: nil constructor for %q", name))
+	}
+	if _, dup := f.controllers[name]; dup {
+		panic(fmt.Sprintf("controller: controller %q registered twice", name))
+	}
+	f.controllers[name] = newController
+	return f
+}
+
+// RegisterComponent registers a component factory that is made available on
+// every controller created by this Factory.
+func (f *Factory) RegisterComponent(name string, factory ComponentFactory) *Factory {
+	if f.components == nil {
+		f.components = map[string]ComponentFactory{}
+	}
+	f.components[name] = factory
+	return f
+}
+
+// SetTemplates sets the templates the controllers render.
+func (f *Factory) SetTemplates(t *view.Templates) *Factory {
+	f.templates = t
+	return f
+}
+
+// ControllerName returns the registered name the routing parameters lead
+// to, ControllerFactory::getControllerClass, or false for a controller
+// name that cannot be a class name: empty, containing `\`, `/` or `.`, or
+// not starting with an upper-case letter.
+func ControllerName(p *routing.Params) (string, bool) {
+	c := p.Controller
+	if c == "" || strings.ContainsAny(c, `\/.`) || c[0] < 'A' || c[0] > 'Z' {
+		return "", false
+	}
+	name := c
+	if p.Prefix != "" {
+		name = p.Prefix + "/" + name
+	}
+	if p.Plugin != "" {
+		name = p.Plugin + "." + name
+	}
+	return name, true
+}
+
+// Create makes the controller for the request's routing parameters and
+// gives it the request and a new response.
+func (f *Factory) Create(req *cakehttp.ServerRequest) (Controller, error) {
+	p, ok := routing.RequestParams(req)
+	if !ok {
+		p = &routing.Params{}
+	}
+	name, ok := ControllerName(p)
+	var newController func() Controller
+	if ok {
+		newController = f.controllers[name]
+	}
+	if newController == nil {
+		return nil, &MissingControllerError{
+			Controller: p.Controller, Plugin: p.Plugin, Prefix: p.Prefix, Ext: p.Named["_ext"],
+		}
+	}
+	c := newController()
+	b := c.baseController()
+	b.self = c
+	b.name = p.Controller
+	b.plugin = p.Plugin
+	b.request = req
+	b.response = cakehttp.NewResponse()
+	b.templates = f.templates
+	b.initDefaultModelClass()
+	if len(f.components) > 0 {
+		reg := b.Components()
+		for cname, factory := range f.components {
+			reg.Register(cname, factory)
+		}
+	}
+	if init, ok := c.(Initializer); ok {
+		if err := init.Initialize(); err != nil {
+			return nil, err
+		}
+	}
+	b.ensureSubscribed()
+	return c, nil
+}
+
+// Handle creates the controller, calls the action with the passed
+// arguments, and returns the controller's response.
+func (f *Factory) Handle(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
+	c, err := f.Create(req)
+	if err != nil {
+		return nil, err
+	}
+	return Invoke(req.Context(), c)
+}
+
+// BeforeFilterer is a controller with a BeforeFilter method, which Invoke
+// calls before every action: CakePHP's Controller::beforeFilter, run by
+// the Controller.initialize event of startupProcess. Returning an error
+// ends the request with that error; redirecting (Redirect) ends it with
+// the redirect. Either way the action is not called.
+type BeforeFilterer interface {
+	Controller
+	BeforeFilter(ctx context.Context) error
+}
+
+// Scaffolder serves the actions a controller does not define, CakePHP 2's
+// Controller::$scaffold: when the request names an action the
+// controller lacks, Invoke calls ScaffoldAction with the controller, its
+// BaseController, the action and the passed arguments instead of
+// failing, as invokeAction
+// handed a MissingActionException to Scaffold. ScaffoldAction answers
+// false for an action it does not serve either, and Invoke then returns
+// the *MissingActionError. A scaffolded controller embeds the
+// scaffold.Scaffold that implements this; an action the controller
+// defines always wins. The controller itself is passed so that the
+// scaffold can call the hooks it implements (scaffold.BeforeScaffolder
+// and the others), which are never actions.
+type Scaffolder interface {
+	ScaffoldAction(ctx context.Context, c Controller, base *BaseController, action string, pass []string) (bool, error)
+}
+
+// Invoke runs controller-level middleware, then the controller's startup
+// process (Controller.initialize and Controller.startup), calls the action
+// named by the request with the passed arguments (or hands an action the
+// controller lacks to its Scaffolder), auto-renders if enabled, runs the
+// shutdown process (Controller.shutdown), and returns the controller's
+// response.
+func Invoke(ctx context.Context, c Controller) (*cakehttp.Response, error) {
+	b := c.baseController()
+	if b.self == nil {
+		b.self = c
+	}
+	b.ensureSubscribed()
+
+	if middlewares := b.Middlewares(); len(middlewares) > 0 {
+		q := cakehttp.NewMiddlewareQueue(middlewares...)
+		return q.RunContext(ctx, b.request, cakehttp.HandlerFunc(func(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
+			b.SetRequest(req)
+			return invokeCore(ctx, c)
+		}))
+	}
+	return invokeCore(ctx, c)
+}
+
+func invokeCore(ctx context.Context, c Controller) (*cakehttp.Response, error) {
+	b := c.baseController()
+	if sp, ok := c.(StartupProcessor); ok {
+		resp, err := sp.StartupProcess(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if resp != nil {
+			return resp, nil
+		}
+	}
+
+	p, ok := routing.RequestParams(b.request)
+	if !ok {
+		p = &routing.Params{}
+	}
+	action, err := GetAction(c, p.Action)
+	if s, ok := c.(Scaffolder); ok && err != nil {
+		handled, serr := s.ScaffoldAction(ctx, c, b, p.Action, p.Pass)
+		if serr != nil {
+			return nil, serr
+		}
+		if handled {
+			return finishShutdown(ctx, c, b)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	args, err := actionArgs(b.name, p.Action, action.Type(), p.Pass)
+	if err != nil {
+		return nil, err
+	}
+	in := append([]reflect.Value{reflect.ValueOf(ctx)}, args...)
+	if out := action.Call(in); !out[0].IsNil() {
+		return nil, out[0].Interface().(error)
+	}
+	if b.IsAutoRenderEnabled() {
+		if err := b.Render(ctx, ""); err != nil {
+			return nil, err
+		}
+	}
+	return finishShutdown(ctx, c, b)
+}
+
+func finishShutdown(ctx context.Context, c Controller, b *BaseController) (*cakehttp.Response, error) {
+	if sp, ok := c.(ShutdownProcessor); ok {
+		resp, err := sp.ShutdownProcess(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if resp != nil {
+			return resp, nil
+		}
+	}
+	return b.response, nil
+}
+
+var (
+	contextType = reflect.TypeFor[context.Context]()
+	errorType   = reflect.TypeFor[error]()
+	// frameworkMethods are the names of BaseController's methods and of
+	// the lifecycle hooks (Initialize, BeforeFilter, BeforeRender,
+	// BeforeRedirect, AfterFilter, StartupProcess, ShutdownProcess, and the
+	// scaffold's BeforeScaffold, AfterScaffoldSave, AfterScaffoldSaveError
+	// and ScaffoldError), which are never actions: in CakePHP they are all
+	// methods of the base Controller.
+	frameworkMethods = sync.OnceValue(func() []string {
+		t := reflect.TypeFor[*BaseController]()
+		names := make([]string, t.NumMethod(), t.NumMethod()+11)
+		for i := range names {
+			names[i] = t.Method(i).Name
+		}
+		return append(names,
+			"Initialize",
+			"BeforeFilter",
+			"BeforeRender",
+			"BeforeRedirect",
+			"AfterFilter",
+			"StartupProcess",
+			"ShutdownProcess",
+			"BeforeScaffold",
+			"AfterScaffoldSave",
+			"AfterScaffoldSaveError",
+			"ScaffoldError",
+		)
+	})
+)
+
+// IsAction reports whether action names an action of c, Controller::isAction:
+// a method of c that BaseController does not have (compared without
+// regard to case, as PHP's method_exists does), named as the action with
+// its first letter upper-cased (the action must start with a lower-case
+// letter: the comparison is case-sensitive), and with the signature of an
+// action: a context.Context, then parameters of a type a passed argument
+// converts to (string, int, float64, bool, []string; the last may be
+// variadic), returning an error.
+func IsAction(c Controller, action string) bool {
+	_, ok := actionMethod(c, action)
+	return ok
+}
+
+// GetAction returns the action's method value, or a *MissingActionError.
+func GetAction(c Controller, action string) (reflect.Value, error) {
+	m, ok := actionMethod(c, action)
+	if !ok {
+		b := c.baseController()
+		prefix := ""
+		if b.request != nil {
+			if p, ok := routing.RequestParams(b.request); ok {
+				prefix = p.Prefix
+			}
+		}
+		return reflect.Value{}, &MissingActionError{
+			Controller: b.name + "Controller", Action: action, Prefix: prefix, Plugin: b.plugin,
+		}
+	}
+	return m, nil
+}
+
+func actionMethod(c Controller, action string) (reflect.Value, bool) {
+	if action == "" || action[0] < 'a' || action[0] > 'z' {
+		return reflect.Value{}, false
+	}
+	for _, name := range frameworkMethods() {
+		if strings.EqualFold(name, action) {
+			return reflect.Value{}, false
+		}
+	}
+	m := reflect.ValueOf(c).MethodByName(strings.ToUpper(action[:1]) + action[1:])
+	if !m.IsValid() || !isActionSignature(m.Type()) {
+		return reflect.Value{}, false
+	}
+	return m, true
+}
+
+func isActionSignature(t reflect.Type) bool {
+	if t.NumIn() < 1 || t.In(0) != contextType || t.NumOut() != 1 || t.Out(0) != errorType {
+		return false
+	}
+	for i := 1; i < t.NumIn(); i++ {
+		pt := t.In(i)
+		if t.IsVariadic() && i == t.NumIn()-1 {
+			pt = pt.Elem()
+		}
+		if !convertible(pt) {
+			return false
+		}
+	}
+	return true
+}
+
+func convertible(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.String, reflect.Int, reflect.Float64, reflect.Bool:
+		return true
+	case reflect.Slice:
+		return t.Elem().Kind() == reflect.String
+	default:
+		return false
+	}
+}
+
+// actionArgs converts the passed arguments to the action's parameters,
+// ControllerFactory::getActionArgs. Arguments left over go to a variadic
+// parameter, and are dropped otherwise; a missing one is an error.
+func actionArgs(controller, action string, t reflect.Type, pass []string) ([]reflect.Value, error) {
+	var args []reflect.Value
+	n := t.NumIn()
+	for i := 1; i < n; i++ {
+		pt := t.In(i)
+		if t.IsVariadic() && i == n-1 {
+			for _, a := range pass {
+				v, err := coerce(a, pt.Elem(), i, controller, action)
+				if err != nil {
+					return nil, err
+				}
+				args = append(args, v)
+			}
+			return args, nil
+		}
+		if len(pass) == 0 {
+			return nil, &InvalidParameterError{Message: fmt.Sprintf(
+				"Missing passed parameter for argument %d in action `%s::%s()`.", i, controller, action)}
+		}
+		v, err := coerce(pass[0], pt, i, controller, action)
+		if err != nil {
+			return nil, err
+		}
+		pass = pass[1:]
+		args = append(args, v)
+	}
+	return args, nil
+}
+
+// coerce converts a passed argument as CakePHP's coerceStringToType does.
+func coerce(arg string, t reflect.Type, pos int, controller, action string) (reflect.Value, error) {
+	v := reflect.New(t).Elem()
+	ok := true
+	switch t.Kind() {
+	case reflect.String:
+		v.SetString(arg)
+	case reflect.Int:
+		var n int64
+		n, ok = toInt(arg)
+		if ok && v.OverflowInt(n) {
+			ok = false
+		}
+		if ok {
+			v.SetInt(n)
+		}
+	case reflect.Float64:
+		var f float64
+		f, ok = toFloat(arg)
+		v.SetFloat(f)
+	case reflect.Bool:
+		switch arg {
+		case "1":
+			v.SetBool(true)
+		case "0":
+		default:
+			ok = false
+		}
+	default: // []string
+		parts := []string{}
+		if arg != "" {
+			parts = strings.Split(arg, ",")
+		}
+		v.Set(reflect.ValueOf(parts))
+	}
+	if !ok {
+		return reflect.Value{}, &InvalidParameterError{Message: fmt.Sprintf(
+			"Unable to coerce `%s` to `%s` for argument %d in action `%s::%s()`.", arg, phpTypeName(t), pos, controller, action)}
+	}
+	return v, nil
+}
+
+func phpTypeName(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Int:
+		return "int"
+	case reflect.Float64:
+		return "float"
+	default:
+		return t.String()
+	}
+}
+
+// phpTrimSet is what PHP's trim() removes.
+const phpTrimSet = " \t\n\r\x00\x0B"
+
+var (
+	leadingZeros = regexp.MustCompile(`^0+[^0]`)
+	phpInt       = regexp.MustCompile(`^[+-]?(?:0|[1-9][0-9]*)$`)
+	phpFloat     = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
+)
+
+// toInt ports Cake\Core\toInt for a string: leading zeros are dropped, then
+// the value must be a decimal integer in range.
+func toInt(s string) (int64, bool) {
+	s = strings.Trim(s, phpTrimSet)
+	if leadingZeros.MatchString(s) {
+		s = strings.TrimLeft(s, "0")
+	}
+	if !phpInt.MatchString(s) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n == -1<<63 {
+		return 0, false
+	}
+	return n, true
+}
+
+// toFloat ports Cake\Core\toFloat for a string.
+func toFloat(s string) (float64, bool) {
+	s = strings.Trim(s, phpTrimSet)
+	if leadingZeros.MatchString(s) {
+		s = strings.TrimLeft(s, "0")
+	}
+	if !phpFloat.MatchString(s) {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	return f, true
+}

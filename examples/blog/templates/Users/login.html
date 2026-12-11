@@ -1,0 +1,13 @@
+{{assign "title" "Login"}}
+<h1>Log in</h1>
+<div class="users form">
+  {{(form).Create nil}}
+  <fieldset>
+    <legend>Please enter your email and password</legend>
+    {{(form).Control "email" "required" "required"}}
+    {{(form).Control "password" "required" "required" "value" ""}}
+  </fieldset>
+  {{(form).Button "Login"}}
+  {{(form).End}}
+  <p><a href="/users/add">Register</a></p>
+</div>

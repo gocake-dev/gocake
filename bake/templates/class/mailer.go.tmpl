@@ -1,0 +1,19 @@
+package {{.Package}}
+
+import (
+	"github.com/gocake-dev/gocake/mailer"
+)
+
+// {{.Name}}Mailer sends application emails for {{.Name}}.
+type {{.Name}}Mailer struct {
+	*mailer.Mailer
+}
+
+// New{{.Name}}Mailer returns a {{.Name}}Mailer backed by mailer.New.
+func New{{.Name}}Mailer() (*{{.Name}}Mailer, error) {
+	m, err := mailer.New()
+	if err != nil {
+		return nil, err
+	}
+	return &{{.Name}}Mailer{Mailer: m}, nil
+}

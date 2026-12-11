@@ -1,0 +1,10 @@
+{{assign "title" .title_for_layout -}}
+<h1>Scaffold Error</h1>
+<div class="alert alert-danger" role="alert">
+	<strong>Error: </strong>
+	The controller's BeforeScaffold denied the scaffolded {{.scaffoldAction}} action.
+</div>
+<p class="notice">
+	<strong>Notice: </strong>
+	To handle the denied action, give the controller a ScaffoldError method; to change this page, create templates/Errors/scaffold_error.html.
+</p>

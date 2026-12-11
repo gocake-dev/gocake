@@ -1,0 +1,28 @@
+TestSuite/IntegrationTestTraitTest::testConfigApplication	PHP class_exists lookup for a string application class name does not apply in Go; IntegrationTest takes a typed cakehttp.Application or factory function (NewIntegrationTest, NewIntegrationTestFactory, ConfigApplication).
+TestSuite/IntegrationTestTraitTest::testEventManagerReset1	PHPUnit #[Depends] lifecycle test for PHPUnit TestCase::tearDown resetting a process-wide EventManager singleton; Go tests run on testing.T with t.Cleanup and isolated event.NewManager instances.
+TestSuite/IntegrationTestTraitTest::testEventManagerReset2	PHPUnit #[Depends] lifecycle test for PHPUnit TestCase::tearDown resetting a process-wide EventManager singleton; Go tests run on testing.T with t.Cleanup and isolated event.NewManager instances.
+TestSuite/IntegrationTestTraitTest::testHandleWithMockServicesFromReflectionContainer	PHP League Container reflection autowiring fallback does not apply to Go's core.Container, which binds explicit definitions and factories.
+TestSuite/PluginBootstrapTest::testEnablePluginLoadingForTests	Reads a PHP config/plugins.php file via require into Configure; gocake registers typed core.Plugin values directly on core.PluginCollection.
+TestSuite/PluginBootstrapTest::testEnablePluginLoadingForTestsWithInvalidReturn	Checks PHP require return type from config/plugins.php; gocake does not evaluate PHP plugin config files.
+TestSuite/PluginBootstrapTest::testEnablePluginLoadingForTestsWithMissingFile	Checks PHP require failure for missing config/plugins.php; gocake does not evaluate PHP plugin config files.
+TestSuite/PluginBootstrapTest::testLoadAllPluginsWithConfiguredPlugins	Loads PHP plugin array from config/plugins.php via TestCase::$appPluginsToLoad; gocake registers plugins on core.PluginCollection and isolates them with BackupPlugins.
+TestSuite/TestCaseTest::testCaptureError	PHP set_error_handler and trigger_error capture have no equivalent in Go, where errors are explicit return values.
+TestSuite/TestCaseTest::testCaptureErrorNoError	PHP set_error_handler and trigger_error capture have no equivalent in Go, where errors are explicit return values.
+TestSuite/TestCaseTest::testDeprecated	PHP E_USER_DEPRECATED and PHP_VERSION checks are PHP-runtime concerns with no Go equivalent.
+TestSuite/TestCaseTest::testDeprecatedWithAssertAfterTriggerWarning	PHP E_USER_DEPRECATED and trigger_error warning handling are PHP-runtime concerns with no Go equivalent.
+TestSuite/TestCaseTest::testDeprecatedWithDuplicatedDeprecation	PHP deprecation deduplication relies on PHP's global error handler and has no Go equivalent.
+TestSuite/TestCaseTest::testDeprecatedWithNoDeprecation	PHP E_USER_DEPRECATED assertion relies on PHP's global error handler and has no Go equivalent.
+TestSuite/TestCaseTest::testGetMockForModel	PHPUnit MockBuilder runtime class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testGetMockForModelSecondaryDatasource	PHPUnit MockBuilder runtime class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testGetMockForModelSetTable	PHPUnit MockBuilder runtime class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testGetMockForModelTable	PHPUnit MockBuilder runtime class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testGetMockForModelWithPlugin	PHPUnit MockBuilder runtime class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testMockModel	Mockery partial class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testMockModelSecondaryDatasource	Mockery partial class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testMockModelSetTable	Mockery partial class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testMockModelTable	Mockery partial class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testMockModelWithPlugin	Mockery partial class mocking for ORM table classes does not apply to statically typed Go structs.
+TestSuite/TestCaseTest::testSkipIf	PHPUnit markTestSkipped wrapper is replaced directly by Go's testing.T.Skip/Skipf.
+TestSuite/TestCaseTest::testWithErrorReporting	PHP error_reporting() bitmask toggling is a PHP-runtime concern with no Go equivalent.
+TestSuite/TestCaseTest::testWithErrorReportingWithException	PHP error_reporting() bitmask restoration on exception is a PHP-runtime concern with no Go equivalent.
+TestSuite/TestEmailTransportTest::testReplaceAllTransports	Replaces transports in CakePHP's Mailer\TransportFactory; gocake does not have a mailer package yet, so TestEmailTransport captures EmailMessage values directly.

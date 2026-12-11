@@ -1,0 +1,159 @@
+package querying
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/gocake-dev/gocake/database"
+	"github.com/gocake-dev/gocake/internal/testdb"
+)
+
+// TestWritesExpressionsAndAnalytics runs the page's writes, expressions,
+// common table expressions, window functions and functions on each
+// database, over articles with a thread of comments.
+func TestWritesExpressionsAndAnalytics(t *testing.T) {
+	testdb.Run(t, func(t *testing.T, kind, dsn string) {
+		ctx := context.Background()
+		conn, err := database.Open("test", dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		datetime, varchar := "DATETIME", "VARCHAR(100)"
+		if kind == "postgres" {
+			datetime = "TIMESTAMP"
+		}
+		for _, stmt := range []string{
+			"CREATE TABLE articles (id INTEGER PRIMARY KEY)",
+			"CREATE TABLE comments (id INTEGER PRIMARY KEY, article_id INTEGER, parent_id INTEGER, " +
+				"position INTEGER, body TEXT, views INTEGER, created " + datetime + ", modified " + datetime + ")",
+			"CREATE TABLE archived_comments (id INTEGER PRIMARY KEY, body TEXT, created " + datetime + ")",
+			"CREATE TABLE tags (id INTEGER PRIMARY KEY " + autoIncrement(kind) + ", name " + varchar + " NOT NULL UNIQUE)",
+			"INSERT INTO articles (id) VALUES (1), (2), (3)",
+			"INSERT INTO comments (id, article_id, parent_id, position, body, views, created, modified) VALUES " +
+				"(1, 1, NULL, 1, 'First', 12, '2026-01-02 09:00:00', '2026-01-02 09:00:00'), " +
+				"(2, 1, 1, 2, 'A reply', 3, '2026-03-04 10:30:00', '2026-03-05 08:00:00'), " +
+				"(3, 2, NULL, 1, 'Elsewhere', 0, '2026-05-06 11:45:00', '2026-05-06 11:45:00'), " +
+				"(4, 1, 2, 3, 'A reply to the reply', 5, '2026-06-01 12:00:00', '2026-06-01 12:00:00')",
+		} {
+			if _, err := conn.Execute(ctx, stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		rows, err := CommentPopularity(ctx, conn, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := column(rows, "label"); got != "[popular read unread read]" {
+			t.Errorf("CommentPopularity labels = %s", got)
+		}
+		rows, err = EditedComments(ctx, conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := column(rows, "id"); got != "[2]" {
+			t.Errorf("EditedComments = %s, want [2]", got)
+		}
+		rows, err = CommentsAt(ctx, conn, [][2]int64{{1, 2}, {2, 1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := column(rows, "body"); got != "[A reply Elsewhere]" {
+			t.Errorf("CommentsAt = %s", got)
+		}
+		for views, want := range map[int]string{5: "[1]", 0: "[1 2]"} {
+			rows, err = ArticlesWithComments(ctx, conn, views)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := column(rows, "id"); got != want {
+				t.Errorf("ArticlesWithComments(%d) = %s, want %s", views, got, want)
+			}
+		}
+
+		for root, want := range map[int64]string{1: "[1 2 4]", 2: "[2 4]", 3: "[3]"} {
+			rows, err = Thread(ctx, conn, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := column(rows, "id"); got != want {
+				t.Errorf("Thread(%d) = %s, want %s", root, got, want)
+			}
+		}
+		rows, err = RankedComments(ctx, conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := column(rows, "place"); got != "[1 3 1 2]" {
+			t.Errorf("RankedComments places = %s, want [1 3 1 2]", got)
+		}
+		if got := column(rows, "article_views"); got != "[20 20 0 20]" {
+			t.Errorf("RankedComments article_views = %s, want [20 20 0 20]", got)
+		}
+		rows, err = ArticleStats(ctx, conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := column(rows, "comments") + column(rows, "top_views"); got != "[3 1 0][12 0 0]" {
+			t.Errorf("ArticleStats = %v", rows)
+		}
+
+		for range 2 {
+			if err := CountView(ctx, conn, 3); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err = CommentPopularity(ctx, conn, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows[2]["label"] != "read" {
+			t.Errorf("after CountView, comment 3 is %v, want read", rows[2]["label"])
+		}
+
+		for i, want := range []bool{true, false} {
+			added, err := AddTag(ctx, conn, "go")
+			if err != nil || added != want {
+				t.Errorf("AddTag call %d = %v, %v; want %v", i+1, added, err, want)
+			}
+		}
+
+		n, err := ArchiveComments(ctx, conn, time.Date(2026, 4, 1, 0, 0, 0, 0, time.Local))
+		if err != nil || n != 2 {
+			t.Fatalf("ArchiveComments = %d, %v; want 2", n, err)
+		}
+		q := conn.SelectQuery().Select("id").From("archived_comments").OrderBy("id")
+		q.SelectTypeMap().SetTypes(map[string]string{"id": "integer"})
+		if rows, err = q.All(ctx); err != nil || column(rows, "id") != "[1 2]" {
+			t.Errorf("archived = %v, %v; want ids 1 and 2", rows, err)
+		}
+		q = conn.SelectQuery().Select("id").From("comments").OrderBy("id")
+		q.SelectTypeMap().SetTypes(map[string]string{"id": "integer"})
+		if rows, err = q.All(ctx); err != nil || column(rows, "id") != "[3 4]" {
+			t.Errorf("comments left = %v, %v; want ids 3 and 4", rows, err)
+		}
+	})
+}
+
+// autoIncrement returns what makes an INTEGER PRIMARY KEY number itself.
+func autoIncrement(kind string) string {
+	switch kind {
+	case "mysql":
+		return "AUTO_INCREMENT"
+	case "postgres":
+		return "GENERATED BY DEFAULT AS IDENTITY"
+	}
+	return ""
+}
+
+// column returns one field of every row, printed as a list.
+func column(rows []map[string]any, field string) string {
+	values := make([]any, len(rows))
+	for i, row := range rows {
+		values[i] = row[field]
+	}
+	return fmt.Sprint(values)
+}

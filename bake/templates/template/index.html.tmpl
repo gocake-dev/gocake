@@ -1,0 +1,49 @@
+<div class="[[.Plural]] index">
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+	<h1 class="mb-0">[[.PluralHuman]]</h1>
+	<a class="btn btn-primary" href="[[.URL]]/add">New [[.SingularHum]]</a>
+</div>
+<div class="table-responsive">
+<table class="table table-striped align-middle">
+<thead>
+<tr>
+[[- range .IndexHeaders]]
+	<th scope="col">{{(paginator).Sort "[[.]]"}}</th>
+[[- end]]
+	<th scope="col" class="actions">Actions</th>
+</tr>
+</thead>
+<tbody>
+{{- range $[[.Singular]] := .[[.Plural]].Items}}
+<tr>
+[[- range .Columns]]
+	<td>[[.Code]]</td>
+[[- end]]
+	<td class="actions text-nowrap">
+		<a class="btn btn-sm btn-outline-secondary" href="[[.URL]]/view/{{[[.PK]]}}">View</a>
+		<a class="btn btn-sm btn-outline-primary" href="[[.URL]]/edit/{{[[.PK]]}}">Edit</a>
+		{{(form).PostButton "Delete" (printf "[[.URL]]/delete/%v" [[.PK]]) "confirm" (printf "Are you sure you want to delete # %v?" [[.PK]]) "form.class" "d-inline" "class" "btn btn-sm btn-outline-danger"}}
+	</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+<nav aria-label="Pages">
+	<ul class="pagination">
+		{{(paginator).Prev "< previous"}}
+		{{(paginator).Numbers}}
+		{{(paginator).Next "next >"}}
+	</ul>
+</nav>
+</div>
+[[- if .NavLinks]]
+<div class="actions">
+	<h2 class="h5">Related</h2>
+	<div class="d-flex flex-wrap gap-2">
+[[- range .NavLinks]]
+		<a class="btn btn-sm btn-outline-secondary" href="[[.URL]]">[[.Title]]</a>
+[[- end]]
+	</div>
+</div>
+[[- end]]

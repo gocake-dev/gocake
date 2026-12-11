@@ -1,0 +1,6 @@
+{{- assign "title" "Missing Layout" -}}
+<h1 class="h2">Missing Layout</h1>
+<p class="error lead"><strong>Error: </strong>The layout file <em>{{.file}}</em> can not be found or does not exist.</p>
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

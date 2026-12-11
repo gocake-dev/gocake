@@ -1,0 +1,8 @@
+{{assign "title" .article.Title}}
+<article>
+  <h1>{{.article.Title}}</h1>
+  <p>{{.article.Body}}</p>
+  {{with .article.Tags}}<p class="tags">Tags:{{range .}} <a href="/articles/tagged/{{.Title}}">{{.Title}}</a>{{end}}</p>{{end}}
+  <p><small>Created: {{.article.Created.Format "2006-01-02 15:04"}}</small></p>
+  {{if (identity).IsLoggedIn}}<p><a href="/articles/edit/{{.article.Slug}}">Edit</a></p>{{end}}
+</article>

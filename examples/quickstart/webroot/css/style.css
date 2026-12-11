@@ -1,0 +1,40 @@
+/*
+ * The theme of the tasks application, linked after Bootstrap. It changes
+ * the default look with Bootstrap's CSS variables only; the dark block
+ * applies when the reader's system is set to dark.
+ */
+:root {
+  --bs-primary: #3d5a98;
+  --bs-primary-rgb: 61, 90, 152;
+  --bs-link-color: #3d5a98;
+  --bs-link-color-rgb: 61, 90, 152;
+  --bs-link-hover-color: #2d4373;
+  --bs-link-hover-color-rgb: 45, 67, 115;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bs-body-color: #dee2e6;
+    --bs-body-color-rgb: 222, 226, 230;
+    --bs-body-bg: #16181d;
+    --bs-body-bg-rgb: 22, 24, 29;
+    --bs-emphasis-color: #fff;
+    --bs-secondary-color: rgba(222, 226, 230, 0.75);
+    --bs-tertiary-bg: #22252c;
+    --bs-border-color: #3b3f48;
+    --bs-link-color: #8fa8dc;
+    --bs-link-color-rgb: 143, 168, 220;
+    --bs-link-hover-color: #b4c5e8;
+    --bs-link-hover-color-rgb: 180, 197, 232;
+  }
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--bs-primary);
+  --bs-btn-border-color: var(--bs-primary);
+  --bs-btn-hover-bg: #2d4373;
+  --bs-btn-hover-border-color: #2d4373;
+  --bs-btn-active-bg: #2d4373;
+  --bs-btn-active-border-color: #2d4373;
+}

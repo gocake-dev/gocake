@@ -1,0 +1,22 @@
+{{- /* The declared deviations: one table per docs/assets/deviations/<Package>.tsv,
+       each line "<case id><TAB><reason>". Read at build time, so the page
+       always says what the declarations say. */ -}}
+{{- $files := resources.Match "deviations/*.tsv" -}}
+{{- $total := 0 -}}
+{{- range $files }}{{ $total = add $total (len (findRE `(?m)^[^\t\n]+\t` .Content)) }}{{ end -}}
+<p>{{ $total }} reference test cases in {{ len $files }} packages are declared not to apply.</p>
+{{- range $files }}
+{{- $package := path.BaseName .Name }}
+<h3 id="deviations-{{ $package | urlize }}">{{ $package }}</h3>
+<table>
+  <thead><tr><th>CakePHP test case</th><th>Why it does not apply to gocake</th></tr></thead>
+  <tbody>
+  {{- range split .Content "\n" }}
+    {{- $cols := split . "\t" }}
+    {{- if ge (len $cols) 2 }}
+    <tr><td><code>{{ index $cols 0 }}</code></td><td>{{ delimit (after 1 $cols) " " }}</td></tr>
+    {{- end }}
+  {{- end }}
+  </tbody>
+</table>
+{{- end }}

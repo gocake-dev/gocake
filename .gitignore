@@ -1,0 +1,19 @@
+# Local Go and tool caches
+/.cache/
+
+# Build output and runtime files
+/bin/
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+tmp/
+.DS_Store
+
+# Documentation build output (Hugo)
+/docs/public/
+/docs/resources/
+.hugo_build.lock
+
+# Local editor / AI tooling
+.claude/

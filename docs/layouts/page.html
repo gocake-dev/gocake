@@ -1,0 +1,8 @@
+{{ define "main" }}
+<article>
+  {{ with .Params.group }}<p class="eyebrow">{{ . }}</p>{{ end }}
+  <h1>{{ .Title }}</h1>
+  {{ partial "toc.html" . }}
+  {{ .Content }}
+</article>
+{{ end }}

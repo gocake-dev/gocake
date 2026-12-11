@@ -1,0 +1,19 @@
+{{- $pages := partial "navpages.html" . -}}
+{{- $current := . -}}
+{{- $prev := false -}}{{- $next := false -}}
+{{- range $i, $p := $pages -}}
+  {{- if $p.Eq $current -}}
+    {{- if gt $i 0 }}{{ $prev = index $pages (sub $i 1) }}{{ end -}}
+    {{- if lt (add $i 1) (len $pages) }}{{ $next = index $pages (add $i 1) }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- if or $prev $next }}
+<nav class="prevnext" aria-label="Previous and next page">
+  {{- with $prev }}
+  <a class="prev" href="{{ .RelPermalink }}"><span>Previous</span>{{ if .IsHome }}Introduction{{ else }}{{ .LinkTitle }}{{ end }}</a>
+  {{- end }}
+  {{- with $next }}
+  <a class="next" href="{{ .RelPermalink }}"><span>Next</span>{{ .LinkTitle }}</a>
+  {{- end }}
+</nav>
+{{- end }}

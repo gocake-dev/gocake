@@ -1,0 +1,41 @@
+/*
+ * The application's theme, linked after Bootstrap. cake bake wrote it once
+ * and leaves it alone: it is yours to change. It restyles the default look
+ * with Bootstrap's CSS variables; the dark block applies when the reader's
+ * system is set to dark.
+ */
+:root {
+  --bs-primary: #2f6f4f;
+  --bs-primary-rgb: 47, 111, 79;
+  --bs-link-color: #2f6f4f;
+  --bs-link-color-rgb: 47, 111, 79;
+  --bs-link-hover-color: #23533b;
+  --bs-link-hover-color-rgb: 35, 83, 59;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bs-body-color: #dee2e6;
+    --bs-body-color-rgb: 222, 226, 230;
+    --bs-body-bg: #171a18;
+    --bs-body-bg-rgb: 23, 26, 24;
+    --bs-emphasis-color: #fff;
+    --bs-secondary-color: rgba(222, 226, 230, 0.75);
+    --bs-tertiary-bg: #222724;
+    --bs-border-color: #3b423e;
+    --bs-link-color: #7cc7a0;
+    --bs-link-color-rgb: 124, 199, 160;
+    --bs-link-hover-color: #a6dabe;
+    --bs-link-hover-color-rgb: 166, 218, 190;
+  }
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--bs-primary);
+  --bs-btn-border-color: var(--bs-primary);
+  --bs-btn-hover-bg: #23533b;
+  --bs-btn-hover-border-color: #23533b;
+  --bs-btn-active-bg: #23533b;
+  --bs-btn-active-border-color: #23533b;
+}

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blog: {{fetch "title"}}</title>
+  <link rel="stylesheet" href="/bootstrap/5.3.9/bootstrap.min.css">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/bootstrap/5.3.9/bootstrap.bundle.min.js" defer></script>
+  <script src="/gocake/1/confirm.js" defer></script>
+</head>
+<body>
+  {{- $here := (request).Path}}
+  {{- $articles := or (eq $here "/") (eq $here "/articles")}}
+  <nav class="navbar navbar-expand-md border-bottom mb-4" aria-label="Main">
+    <div class="container">
+      <a class="navbar-brand" href="/">Blog</a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav" aria-controls="main-nav" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="main-nav">
+        <ul class="navbar-nav me-auto">
+          <li class="nav-item"><a class="nav-link{{if $articles}} active{{end}}"{{if $articles}} aria-current="page"{{end}} href="/articles">Articles</a></li>
+          {{- if (identity).IsLoggedIn}}
+          <li class="nav-item"><a class="nav-link{{if eq $here "/articles/add"}} active{{end}}"{{if eq $here "/articles/add"}} aria-current="page"{{end}} href="/articles/add">New article</a></li>
+          {{- end}}
+        </ul>
+        {{- if (identity).IsLoggedIn}}
+        {{(form).Create nil "url" "/users/logout" "class" "d-flex"}}{{(form).Button "Log out" "class" "btn btn-outline-secondary btn-sm"}}{{(form).End}}
+        {{- else}}
+        <ul class="navbar-nav">
+          <li class="nav-item"><a class="nav-link{{if eq $here "/users/login"}} active{{end}}"{{if eq $here "/users/login"}} aria-current="page"{{end}} href="/users/login">Log in</a></li>
+          <li class="nav-item"><a class="nav-link{{if eq $here "/users/add"}} active{{end}}"{{if eq $here "/users/add"}} aria-current="page"{{end}} href="/users/add">Register</a></li>
+        </ul>
+        {{- end}}
+      </div>
+    </div>
+  </nav>
+  <main class="container">
+    {{(flash).Render "flash"}}
+    {{fetch "content"}}
+  </main>
+</body>
+</html>

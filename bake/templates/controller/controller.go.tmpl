@@ -1,0 +1,181 @@
+package {{.Package}}
+
+import (
+{{- if or .Index .View .Add .Edit .Delete}}
+	"context"
+{{end}}
+	"github.com/gocake-dev/gocake/controller"
+{{- if .Index}}
+	"github.com/gocake-dev/gocake/datasource/paging"
+{{- end}}
+{{- if .NeedsORM}}
+	"github.com/gocake-dev/gocake/orm"
+{{- end}}
+{{- if .TableType}}
+
+	{{with .ModelAlias}}{{.}} {{end}}{{printf "%q" .ModelImport}}
+{{- end}}
+)
+
+{{.Doc}}
+type {{.Name}}Controller struct {
+	controller.BaseController
+{{- if .TableType}}
+	{{.Field}} *{{.ModelPkg}}.{{.TableType}}
+{{- end}}
+}
+{{- if .TableType}}
+
+// New{{.Name}}Controller returns the controller with the table it manages.
+func New{{.Name}}Controller({{.Plural}} *{{.ModelPkg}}.{{.TableType}}) *{{.Name}}Controller {
+	return &{{.Name}}Controller{ {{.Field}}: {{.Plural}} }
+}
+{{- else}}
+
+// New{{.Name}}Controller returns the controller.
+func New{{.Name}}Controller() *{{.Name}}Controller {
+	return &{{.Name}}Controller{}
+}
+{{- end}}
+{{- if .Index}}
+
+{{.IndexDoc}}
+func (c *{{.Name}}Controller) Index(ctx context.Context) error {
+	query := c.{{.Field}}.Find(){{if .IndexContain}}.Contain({{.IndexContain}}){{end}}
+	{{.Plural}}, err := controller.Paginate(ctx, c, query, paging.Settings{})
+	if err != nil {
+		return err
+	}
+	c.Set({{printf "%q" .Plural}}, {{.Plural}})
+	return nil
+}
+{{- end}}
+{{- if .View}}
+
+{{.ViewDoc}}
+func (c *{{.Name}}Controller) View(ctx context.Context, id {{.KeyType}}) error {
+{{- if .ViewContain}}
+	{{.Singular}}, err := c.{{.Field}}.Find().Contain({{.ViewContain}}).
+		Where(map[string]any{c.{{.Field}}.AliasField({{printf "%q" .PrimaryKey}}): id}).FirstOrFail(ctx)
+{{- else}}
+	{{.Singular}}, err := c.{{.Field}}.Get(ctx, id)
+{{- end}}
+	if err != nil {
+		return err
+	}
+	c.Set({{printf "%q" .Singular}}, {{.Singular}})
+	return nil
+}
+{{- end}}
+{{- if .Add}}
+
+// Add shows the form for a new {{.Entity}} and, on POST, saves it and goes
+// back to the index. Invalid data shows the form again with the errors.
+func (c *{{.Name}}Controller) Add(ctx context.Context) error {
+	{{.Singular}} := &{{.ModelPkg}}.{{.Entity}}{}
+	if c.Request().IsMethod("post") {
+		if err := c.{{.Field}}.PatchEntity(ctx, {{.Singular}}, c.Request().ParsedBody(){{.PatchAccess}}); err != nil {
+			return err
+		}
+		saved, err := c.{{.Field}}.Save(ctx, {{.Singular}})
+		if err != nil {
+			return err
+		}
+		if saved {
+			c.Flash().Success({{printf "%q" .Saved}})
+			return c.Redirect({{printf "%q" .IndexURL}})
+		}
+		c.Flash().Error({{printf "%q" .NotSaved}})
+	}
+	c.Set({{printf "%q" .Singular}}, {{.Singular}})
+{{- if .NeedsLists}}
+	return c.setLists(ctx)
+{{- else}}
+	return nil
+{{- end}}
+}
+{{- end}}
+{{- if .Edit}}
+
+// Edit shows the form of the {{.Entity}} whose key is id, or answers 404,
+// and on POST, PUT or PATCH saves the changes and goes back to the index.
+// Invalid data shows the form again with the errors.
+func (c *{{.Name}}Controller) Edit(ctx context.Context, id {{.KeyType}}) error {
+{{- if .EditContain}}
+	{{.Singular}}, err := c.{{.Field}}.Find().Contain({{.EditContain}}).
+		Where(map[string]any{c.{{.Field}}.AliasField({{printf "%q" .PrimaryKey}}): id}).FirstOrFail(ctx)
+{{- else}}
+	{{.Singular}}, err := c.{{.Field}}.Get(ctx, id)
+{{- end}}
+	if err != nil {
+		return err
+	}
+	if c.Request().IsMethod("patch", "post", "put") {
+		if err := c.{{.Field}}.PatchEntity(ctx, {{.Singular}}, c.Request().ParsedBody(){{.PatchAccess}}); err != nil {
+			return err
+		}
+		saved, err := c.{{.Field}}.Save(ctx, {{.Singular}})
+		if err != nil {
+			return err
+		}
+		if saved {
+			c.Flash().Success({{printf "%q" .Saved}})
+			return c.Redirect({{printf "%q" .IndexURL}})
+		}
+		c.Flash().Error({{printf "%q" .NotSaved}})
+	}
+	c.Set({{printf "%q" .Singular}}, {{.Singular}})
+{{- if .NeedsLists}}
+	return c.setLists(ctx)
+{{- else}}
+	return nil
+{{- end}}
+}
+{{- end}}
+{{- if .Delete}}
+
+// Delete removes the {{.Entity}} whose key is id, or answers 404, and goes
+// back to the index. Only POST and DELETE are allowed (405 otherwise), so
+// a link followed by a crawler deletes nothing.
+func (c *{{.Name}}Controller) Delete(ctx context.Context, id {{.KeyType}}) error {
+	if err := c.Request().AllowMethod("post", "delete"); err != nil {
+		return err
+	}
+	{{.Singular}}, err := c.{{.Field}}.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	deleted, err := c.{{.Field}}.Delete(ctx, {{.Singular}})
+	if err != nil {
+		return err
+	}
+	if deleted {
+		c.Flash().Success({{printf "%q" .Deleted}})
+	} else {
+		c.Flash().Error({{printf "%q" .NotDeleted}})
+	}
+	return c.Redirect({{printf "%q" .IndexURL}})
+}
+{{- end}}
+{{- if .NeedsLists}}
+
+{{.ListsDoc}}
+func (c *{{.Name}}Controller) setLists(ctx context.Context) error {
+	for name, association := range map[string]string{
+{{- range .Lists}}
+		{{printf "%q" .Var}}: {{printf "%q" .Association}},
+{{- end}}
+	} {
+		a, err := c.{{.Field}}.GetAssociation(association)
+		if err != nil {
+			return err
+		}
+		list, err := a.TargetTable().FindList(ctx)
+		if err != nil {
+			return err
+		}
+		c.Set(name, list)
+	}
+	return nil
+}
+{{- end}}

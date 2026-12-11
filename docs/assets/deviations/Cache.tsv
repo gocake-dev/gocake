@@ -1,0 +1,40 @@
+Cache/Engine/ApcuEngineTest::testAdd	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testClear	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testDecrement	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testDeleteCache	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testExpiry	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testGetDefaultValue	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testGroupClear	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testGroupDelete	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testGroupsReadWrite	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testIncrement	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testReadAndWriteCache	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testReadWriteDurationZero	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/ApcuEngineTest::testSetWithTtl	APCu is a PHP-only shared-memory extension; gocake provides ArrayEngine for in-process memory caching (specs/cache.md).
+Cache/Engine/MemcachedEngineTest::testIgbinarySerializerSetting	igbinary is a PHP pecl-memcached C extension serializer with no Go counterpart; MemcachedEngine uses Go gob or encoding/json (specs/cache.md).
+Cache/Engine/MemcachedEngineTest::testIgbinarySerializerThrowException	Tests pecl-memcached compiled without HAVE_IGBINARY; Go does not use pecl-memcached or igbinary (specs/cache.md).
+Cache/Engine/MemcachedEngineTest::testJsonSerializerThrowException	Tests pecl-memcached compiled without HAVE_JSON; Go's standard library always provides encoding/json (specs/cache.md).
+Cache/Engine/MemcachedEngineTest::testMsgpackSerializerSetting	msgpack is a pecl-memcached C extension serializer not in Go's standard library or allowed dependencies (specs/cache.md).
+Cache/Engine/MemcachedEngineTest::testMsgpackSerializerThrowException	Tests pecl-memcached compiled without HAVE_MSGPACK; msgpack is not used in gocake (specs/cache.md).
+Cache/Engine/MemcachedEngineTest::testPhpSerializerSetting	PHP's native serialize() wire format and Memcached::SERIALIZER_PHP constant are PHP-only; Go uses gob and json serializers (specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testAdd	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testClear	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testClearBlocking	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testConfig	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testConnect	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testConnectNamedClusterWithoutNodes	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testConnectRedisClusterFailureLogsError	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testConnectRedisClusterWithTlsConfig	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testDecrement	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testDeleteCache	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testExpiry	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testGroupClear	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testGroupDelete	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testGroupReadWrite	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testHas	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testIncrement	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testIncrementDecrementExpiring	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testIncrementDecrementForever	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testReadAndWriteCache	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testWriteNumbers	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).
+Cache/Engine/RedisClusterEngineTest::testZeroDuration	Redis Cluster is excluded from gocake's RedisEngine (single-node Redis via go-redis/v9 is ported; specs/cache.md).

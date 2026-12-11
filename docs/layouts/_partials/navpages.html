@@ -1,0 +1,9 @@
+{{- /* The pages in navigation order: the home page, then each group of
+       site.Params.groups in turn, its pages by weight then title. */ -}}
+{{- $out := slice site.Home -}}
+{{- range site.Params.groups -}}
+  {{- range (where site.RegularPages "Params.group" .).ByWeight -}}
+    {{- $out = $out | append . -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

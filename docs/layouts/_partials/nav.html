@@ -1,0 +1,19 @@
+{{- $current := . -}}
+<ul class="nav-groups">
+{{- range $i, $group := site.Params.groups }}
+  <li class="nav-group">
+    <span class="nav-group-title">{{ $group }}</span>
+    {{- $pages := (where site.RegularPages "Params.group" $group).ByWeight }}
+    {{- if or (eq $i 0) $pages }}
+    <ul>
+    {{- if eq $i 0 }}
+      <li><a href="{{ site.Home.RelPermalink }}"{{ if $current.IsHome }} aria-current="page"{{ end }}>Introduction</a></li>
+    {{- end }}
+    {{- range $pages }}
+      <li><a href="{{ .RelPermalink }}"{{ if .Eq $current }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>
+    {{- end }}
+    </ul>
+    {{- end }}
+  </li>
+{{- end }}
+</ul>

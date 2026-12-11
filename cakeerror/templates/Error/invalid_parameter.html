@@ -1,0 +1,10 @@
+{{- assign "title" "Invalid Parameter" -}}
+<h1 class="h2">Invalid Parameter</h1>
+{{- if .class}}
+<p class="error lead"><strong>Error: </strong>The passed parameter or parameter type is invalid in <em>{{.class}}::{{.action}}()</em></p>
+{{- else}}
+<p class="error lead"><strong>Error: </strong>{{.message}}</p>
+{{- end}}
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

@@ -1,0 +1,40 @@
+# Linter configuration. Operator-owned: the loop fixes findings, it does not
+# switch linters off. A finding that is wrong for a specific line may be
+# silenced there with `//nolint:<linter> // <reason>`; the reason is required.
+version: "2"
+run:
+  timeout: 15m
+  tests: true
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - nolintlint
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    gosec:
+      excludes:
+        - G104 # unchecked errors: errcheck reports these
+        - G304 # file path from a variable: the framework reads templates and files by name
+  exclusions:
+    paths:
+      - reference
+      - acceptance
+      - scripts
+      - .cache
+    rules:
+      - path: _test\.go
+        linters: [gosec, noctx, bodyclose, contextcheck]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

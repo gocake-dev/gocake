@@ -1,0 +1,1 @@
+Mailer/Transport/SmtpTransportTest::testAutoDisconnect	Go has no deterministic object destructor equivalent to PHP's __destruct triggered by unset(); SmtpTransport implements io.Closer (Close/Disconnect) for explicit cleanup with defer.

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="{{ site.Language.Locale | default "en" }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ if .IsHome }}{{ site.Title }}: {{ site.Params.description }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
+  <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.description }}{{ end }}">
+  <meta name="color-scheme" content="light dark">
+  {{- /* Apply a remembered theme before the first paint, so the page does not flash. */}}
+  <script>try{var t=localStorage.getItem("gocake-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+  {{- $css := resources.Get "site.css" | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ $css.RelPermalink }}">
+</head>
+<body>
+  <header class="topbar">
+    <button class="menu-button" type="button" aria-controls="sidebar" aria-expanded="false">Menu</button>
+    <a class="brand" href="{{ site.Home.RelPermalink }}">{{ site.Title }}</a>
+    <div class="search" role="search">
+      <label class="visually-hidden" for="search-input">Search the documentation</label>
+      <input id="search-input" type="search" placeholder="Search" autocomplete="off"
+             data-index="{{ "search-index.json" | relURL }}">
+      <ol id="search-results" class="search-results" hidden></ol>
+    </div>
+    <button class="theme-button" type="button" aria-label="Switch between light and dark theme">Theme</button>
+  </header>
+  <div class="layout">
+    <nav id="sidebar" class="sidebar" aria-label="Documentation">
+      {{ partial "nav.html" . }}
+    </nav>
+    <main class="content">
+      {{ block "main" . }}{{ end }}
+      {{ partial "prevnext.html" . }}
+    </main>
+  </div>
+  {{- $js := resources.Get "site.js" | minify | fingerprint }}
+  <script src="{{ $js.RelPermalink }}" defer></script>
+</body>
+</html>

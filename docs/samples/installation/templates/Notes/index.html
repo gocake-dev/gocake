@@ -1,0 +1,9 @@
+{{assign "title" "Notes"}}
+<h1>Notes</h1>
+<ul class="list-group">
+  {{range .notes}}
+  <li class="list-group-item">{{.Body}}</li>
+  {{else}}
+  <li class="list-group-item">No notes yet.</li>
+  {{end}}
+</ul>

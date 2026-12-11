@@ -1,0 +1,36 @@
+package {{.Package}}
+
+import (
+	"context"
+
+	"github.com/gocake-dev/gocake/event"
+)
+
+// {{.Name}}BehaviorConfig is the configuration of the {{.Name}} behavior;
+// its zero value is the default configuration.
+type {{.Name}}BehaviorConfig struct{}
+
+// {{.Name}}Behavior is logic that tables share. A table attaches it in
+// its constructor:
+//
+//	t.AddBehavior("{{.Name}}", New{{.Name}}Behavior({{.Name}}BehaviorConfig{}))
+type {{.Name}}Behavior struct {
+	config {{.Name}}BehaviorConfig
+}
+
+// New{{.Name}}Behavior returns the behavior.
+func New{{.Name}}Behavior(config {{.Name}}BehaviorConfig) *{{.Name}}Behavior {
+	return &{{.Name}}Behavior{config: config}
+}
+
+// Config returns the behavior's configuration.
+func (b *{{.Name}}Behavior) Config() {{.Name}}BehaviorConfig { return b.config }
+
+// BeforeSave runs before an entity of the table is written (the
+// Model.beforeSave event ev); isNew is true for an insert, and an error
+// stops the save, as does ev.StopPropagation(). entity is a pointer to
+// the table's entity struct: orm.ColumnValue and orm.SetColumnValue read
+// and set its fields by column name.
+func (b *{{.Name}}Behavior) BeforeSave(ctx context.Context, ev *event.Event, entity any, isNew bool) error {
+	return nil
+}

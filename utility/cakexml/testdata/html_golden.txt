@@ -1,0 +1,787 @@
+##### input
+<!DOCTYPE html>
+<html><body>
+
+<p>a</p>
+
+</body></html>
+
+##### html
+<!DOCTYPE html>
+<html><body>
+
+<p>a</p>
+
+</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html>
+<html><body>
+
+<p>a</p>
+
+</body></html>
+##### end
+##### input
+hi <b>x&amp;y</b><br><img src="a b.png" alt="x&quot;y"><p>x<p>y
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>hi <b>x&amp;y</b><br><img src="a%20b.png" alt='x"y'></p><p>x</p><p>y</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>hi <b>x&amp;y</b><br/><img src="a b.png" alt="x&quot;y"/></p><p>x</p><p>y</p></body></html>
+##### end
+##### input
+<title>x</title><p>a<p>b<div>c</div>trail
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><title>x</title></head><body><p>a</p><p>b</p><div>c</div>trail</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><title>x</title></head><body><p>a</p><p>b</p><div>c</div>trail</body></html>
+##### end
+##### input
+<!DOCTYPE html><html><body><p>x</p></body></html>
+tail
+##### html
+<!DOCTYPE html>
+<html><body><p>x</p></body></html><html><p>
+tail</p></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html>
+<html><body><p>x</p></body></html>
+<html><p>
+tail</p></html>
+##### end
+##### input
+<ul><li>a<li>b</ul><table><tr><td>1<td>2</table>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><ul><li>a</li><li>b</li></ul><table><tr><td>1</td><td>2</td></tr></table></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><ul><li>a</li><li>b</li></ul><table><tr><td>1</td><td>2</td></tr></table></body></html>
+##### end
+##### input
+<p>a</b>b</p></div>c
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>ab</p>c</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>ab</p>c</body></html>
+##### end
+##### input
+<a href="x y?a=1&amp;b=<2>" title="a&amp;b<c>d">t</a><input disabled checked="checked" value=x><p></p><br></br><span></span><textarea></textarea><script>if(a<b&&c)x</script><!-- c --><div>a b</div>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><a href="x%20y?a=1&amp;b=&lt;2&gt;" title="a&amp;b&lt;c&gt;d">t</a><input disabled checked value="x"><p></p><br><span></span><textarea></textarea><script>if(a<b&&c)x</script><!-- c --><div>a b</div></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><a href="x y?a=1&amp;b=&lt;2&gt;" title="a&amp;b&lt;c&gt;d">t</a><input disabled="disabled" checked="checked" value="x"/><p/><br/><span/><textarea/><script><![CDATA[if(a<b&&c)x]]></script><!-- c --><div>a b</div></body></html>
+##### end
+##### input
+<html><head><style>p{}</style></head><body>x</body></html>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><style>p{}</style></head><body>x</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><style><![CDATA[p{}]]></style></head><body>x</body></html>
+##### end
+##### input
+<body>  <p>a</p>  </body>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body>  <p>a</p>  </body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body>  <p>a</p>  </body></html>
+##### end
+##### input
+  <p>a</p>  <span>b</span>  
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a</p>  <span>b</span>  </body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a</p>  <span>b</span>  </body></html>
+##### end
+##### input
+<html> <head> <title>x</title> </head> <body> <table> <tr> <td>a</td> </tr> </table> </body> </html>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html> <head> <title>x</title> </head> <body> <table> <tr> <td>a</td> </tr> </table> </body> </html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html> <head> <title>x</title> </head> <body> <table> <tr> <td>a</td> </tr> </table> </body> </html>
+##### end
+##### input
+<?php echo 1 ?><p>x</p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<?php echo 1 ?><html><body><p>x</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<?php echo 1 ??>
+<html><body><p>x</p></body></html>
+##### end
+##### input
+<title><b>t</b></title><textarea><b>x</b></textarea>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><title><b>t</b></title><textarea><b>x</b></textarea></head></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><title><b>t</b></title><textarea><b>x</b></textarea></head></html>
+##### end
+##### input
+<html lang=a><body><html lang=b dir=r><body class=c>x</body></html>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html lang="a"><body>x</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html lang="a"><body>x</body></html>
+##### end
+##### input
+abc
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>abc</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>abc</p></body></html>
+##### end
+##### input
+<!-- c --><p>x
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<!-- c --><html><body><p>x</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<!-- c -->
+<html><body><p>x</p></body></html>
+##### end
+##### input
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN"><body> <p>x</p> </body>
+##### html
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN">
+<html><body> <p>x</p> </body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "">
+<html><body> <p>x</p> </body></html>
+##### end
+##### input
+<p>a<![CDATA[x]]>b
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>ab</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>ab</p></body></html>
+##### end
+##### input
+<p>a</p>
+
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a</p>
+</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a</p>
+</body></html>
+##### end
+##### input
+<div><p>a<div>b</div></div>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div><p>a</p><div>b</div></div></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div><p>a</p><div>b</div></div></body></html>
+##### end
+##### input
+<table><tr><td><div>x</td></tr></table>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><table><tr><td><div>x</div></td></tr></table></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><table><tr><td><div>x</div></td></tr></table></body></html>
+##### end
+##### input
+<div><span>a</div>b
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div><span>a</span></div>b</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div><span>a</span></div>b</body></html>
+##### end
+##### input
+<h1>a<h2>b</h2>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><h1>a<h2>b</h2></h1></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><h1>a<h2>b</h2></h1></body></html>
+##### end
+##### input
+<dl><dt>a<dd>b<dt>c</dl>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><dl><dt>a</dt><dd>b</dd><dt>c</dt></dl></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><dl><dt>a</dt><dd>b</dd><dt>c</dt></dl></body></html>
+##### end
+##### input
+<select><option>a<option>b<optgroup><option>c</select>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><select><option>a</option><option>b</option><optgroup><option>c</option></optgroup></select></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><select><option>a</option><option>b</option><optgroup><option>c</option></optgroup></select></body></html>
+##### end
+##### input
+<table><thead><tr><th>a<tbody><tr><td>b<tfoot><tr><td>c</table>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><table><thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody><tfoot><tr><td>c</td></tr></tfoot></table></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><table><thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody><tfoot><tr><td>c</td></tr></tfoot></table></body></html>
+##### end
+##### input
+<p><b>bold<i>both</b>it</i></p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p><b>bold<i>both</i></b>it</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p><b>bold<i>both</i></b>it</p></body></html>
+##### end
+##### input
+<form><p>a<form>b</form>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><form><p>a</p></form><form>b</form></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><form><p>a</p></form><form>b</form></body></html>
+##### end
+##### input
+<center><font>a<p>b</center>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><center><font>a<p>b</p></font></center></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><center><font>a<p>b</p></font></center></body></html>
+##### end
+##### input
+<a href=x>1<a href=y>2</a>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><a href="x">1</a><a href="y">2</a></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><a href="x">1</a><a href="y">2</a></body></html>
+##### end
+##### input
+<meta name=x><link rel=a><p>b
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><meta name="x"><link rel="a"></head><body><p>b</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><meta name="x"/><link rel="a"/></head><body><p>b</p></body></html>
+##### end
+##### input
+<head><p>a</head><body>b
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head></head><body><p>a</p>b</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head/><body><p>a</p>b</body></html>
+##### end
+##### input
+<frameset><frame src=a></frameset>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><frameset><frame src="a"></frameset></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><frameset><frame src="a"/></frameset></html>
+##### end
+##### input
+<noscript><script>x</script></noscript>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><noscript><script>x</script></noscript></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><noscript><script><![CDATA[x]]></script></noscript></body></html>
+##### end
+##### input
+<p x=1 x=2 Y=3>a</p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p x="1" y="3">a</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p x="1" y="3">a</p></body></html>
+##### end
+##### input
+<DIV CLASS=a>B</DIV>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div class="a">B</div></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div class="a">B</div></body></html>
+##### end
+##### input
+<p>a &lt; b &gt; c &amp; d &quot; e</p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a &lt; b &gt; c &amp; d " e</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a &lt; b &gt; c &amp; d " e</p></body></html>
+##### end
+##### input
+<p title='a"b'>x</p><p title="a'b">y</p><p title='a&quot;b&#39;c'>z</p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p title='a"b'>x</p><p title="a'b">y</p><p title="a&quot;b'c">z</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p title="a&quot;b">x</p><p title="a'b">y</p><p title="a&quot;b'c">z</p></body></html>
+##### end
+##### input
+<p>a<br/>b<div/>c</p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a<br>b</p><div></div>c</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a<br/>b</p><div/>c</body></html>
+##### end
+##### input
+<pre>
+a
+</pre>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><pre>
+a
+</pre></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><pre>
+a
+</pre></body></html>
+##### end
+##### input
+<script>a</b>c</script><style>x</style>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><script>ac</script><style>x</style></head></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><script><![CDATA[ac]]></script><style><![CDATA[x]]></style></head></html>
+##### end
+##### input
+<li>a<li>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><li>a</li><li></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><li>a</li><li/></body></html>
+##### end
+##### input
+<ul> <li>a</li> <li>b</li> </ul>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><ul> <li>a</li> <li>b</li> </ul></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><ul> <li>a</li> <li>b</li> </ul></body></html>
+##### end
+##### input
+<table> <tr> <td> </td> </tr> </table>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><table> <tr> <td> </td> </tr> </table></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><table> <tr> <td> </td> </tr> </table></body></html>
+##### end
+##### input
+<html>
+<head>
+<title>t</title>
+</head>
+<body>
+<p>x</p>
+</body>
+</html>
+
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+<title>t</title>
+</head>
+<body>
+<p>x</p>
+</body>
+</html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+<title>t</title>
+</head>
+<body>
+<p>x</p>
+</body>
+</html>
+##### end
+##### input
+<p>a<!-- c -->  </p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a<!-- c -->  </p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a<!-- c -->  </p></body></html>
+##### end
+##### input
+<!DOCTYPE html SYSTEM "about:legacy-compat"><p>x
+##### html
+<!DOCTYPE html>
+<html><body><p>x</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html SYSTEM "about:legacy-compat">
+<html><body><p>x</p></body></html>
+##### end
+##### input
+<b>a</b>
+<p>b</p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><b>a</b>
+<p>b</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><b>a</b>
+<p>b</p></body></html>
+##### end
+##### input
+<body><head><title>x</title></head>y
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><title>x</title>y</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><title>x</title>y</body></html>
+##### end
+##### input
+<p>a<ol><li>b</ol>c
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a</p><ol><li>b</li></ol>c</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a</p><ol><li>b</li></ol>c</body></html>
+##### end
+##### input
+<address>a<ul><li>b</ul></address>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><address>a</address><ul><li>b</li></ul></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><address>a</address><ul><li>b</li></ul></body></html>
+##### end
+##### input
+<pre>a<ul>b</ul></pre>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><pre>a</pre><ul>b</ul></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><pre>a</pre><ul>b</ul></body></html>
+##### end
+##### input
+<tr><td>a</td></tr>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><tr><td>a</td></tr></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><tr><td>a</td></tr></body></html>
+##### end
+##### input
+<colgroup><col><col></colgroup><caption>c<col>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><colgroup><col><col></colgroup><caption>c</caption><col></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><colgroup><col/><col/></colgroup><caption>c</caption><col/></body></html>
+##### end
+##### input
+<a name="x y" href=" /p q">a</a><img src="x&quot;y"><form action="a b"></form>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><a name="x%20y" href="/p%20q">a</a><img src="x%22y"><form action="a%20b"></form></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><a name="x y" href=" /p q">a</a><img src="x&quot;y"/><form action="a b"/></body></html>
+##### end
+##### input
+<em>a<strong>b</em>c
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><em>a<strong>b</strong></em>c</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><em>a<strong>b</strong></em>c</body></html>
+##### end
+##### input
+<span><p>a</p></span>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><span><p>a</p></span></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><span><p>a</p></span></body></html>
+##### end
+##### input
+<div>a</span>b</div>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div>ab</div></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div>ab</div></body></html>
+##### end
+##### input
+<h1>a<h2>b
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><h1>a<h2>b</h2></h1></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><h1>a<h2>b</h2></h1></body></html>
+##### end
+##### input
+<p>a<body>b
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a</p>b</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a</p>b</body></html>
+##### end
+##### input
+<div><script>a</div><p>x</p></script>y
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div><script>a</script></div><p>x</p>y</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><div><script><![CDATA[a]]></script></div><p>x</p>y</body></html>
+##### end
+##### input
+<script>x</SCRIPT>y
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><script>x</script></head><body><p>y</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><script><![CDATA[x]]></script></head><body><p>y</p></body></html>
+##### end
+##### input
+<style>a</b>c
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><style>ac</style></head></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><style><![CDATA[ac]]></style></head></html>
+##### end
+##### input
+<b>a<p>c
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><b>a</b><p>c</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><b>a</b><p>c</p></body></html>
+##### end
+##### input
+<a>a<div>b<a>c
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><a>a<div>b<a>c</a></div></a></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><a>a<div>b<a>c</a></div></a></body></html>
+##### end
+##### input
+<head><title>t</title><section>x</section></head><body>y
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><title>t</title><section>x</section></head><body>y</body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><head><title>t</title><section>x</section></head><body>y</body></html>
+##### end
+##### input
+<p>&#32;</p><div> &amp; </div>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p> </p><div> &amp; </div></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p> </p><div> &amp; </div></body></html>
+##### end
+##### input
+<p>a
+b</p>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a
+b</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><p>a&#xD;
+b</p></body></html>
+##### end
+##### input
+<input type=checkbox checked><select multiple><option selected>a</select>
+##### html
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><input type="checkbox" checked><select multiple><option selected>a</option></select></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html><body><input type="checkbox" checked="checked"/><select multiple="multiple"><option selected="selected">a</option></select></body></html>
+##### end
+##### input
+<!DOCTYPE x"y><p>t</p>
+##### html
+<!DOCTYPE x>
+<html><body><p>t</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE x>
+<html><body><p>t</p></body></html>
+##### end
+##### input
+<!DOCTYPE html PUBLIC 'a"b' "c'd"><p>t</p>
+##### html
+<!DOCTYPE html SYSTEM "c'd">
+<html><body><p>t</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html SYSTEM "c'd">
+<html><body><p>t</p></body></html>
+##### end
+##### input
+<!DOCTYPE html PUBLIC 'a" [<!ENTITY x PUBLIC "p' 'file:///etc/passwd'><p>x</p>
+##### html
+<!DOCTYPE html SYSTEM "file:///etc/passwd">
+<html><body><p>x</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE html SYSTEM "file:///etc/passwd">
+<html><body><p>x</p></body></html>
+##### end
+##### input
+<!DOCTYPE .x><p>t</p>
+##### html
+<!DOCTYPE >
+<html><body><p>t</p></body></html>
+##### xml
+<?xml version="1.0" standalone="yes"?>
+<!DOCTYPE >
+<html><body><p>t</p></body></html>
+##### end

@@ -1,0 +1,9 @@
+{{- assign "title" "Missing Route" -}}
+<h1 class="h2">Missing Route</h1>
+<p class="error lead"><strong>Error: </strong>{{.message}}</p>
+{{- if .url}}
+<p>A route matching <em>{{.url}}</em> could not be found.</p>
+{{- end}}
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

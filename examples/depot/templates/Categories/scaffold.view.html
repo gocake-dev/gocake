@@ -1,0 +1,16 @@
+{{assign "title" .title_for_layout -}}
+<article class="category card">
+<h1>Category card</h1>
+<p class="name">{{.category.Name}}</p>
+<dl>
+	<dt>Group</dt>
+	<dd>{{with .category.Group}}{{.}}{{else}}none{{end}}</dd>
+	<dt>Order</dt>
+	<dd>{{.category.Order}}</dd>
+</dl>
+</article>
+<div class="actions d-flex flex-wrap gap-2">
+	<a class="btn btn-primary" href="{{.scaffoldRecord.EditURL}}">Edit {{.singularHumanName}}</a>
+	{{(form).PostButton (printf "Delete %s" .singularHumanName) .scaffoldRecord.DeleteURL "confirm" (printf "Are you sure you want to delete # %s?" .scaffoldRecord.Key) "form.class" "d-inline" "class" "btn btn-outline-danger"}}
+	<a class="btn btn-outline-secondary" href="{{.scaffoldURL}}">List {{.pluralHumanName}}</a>
+</div>

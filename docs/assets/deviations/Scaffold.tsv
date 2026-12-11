@@ -1,0 +1,4 @@
+# REV-97: testScaffoldVariableSetting is ported by TestScaffoldVariables and
+# TestScaffoldAssociationVariables, including the Plugin field for application
+# and plugin targets (AssociationInfo always carries that field).
+Scaffold/View/ScaffoldViewTest::testGetFilename	not a test: a helper method of the TestScaffoldView fixture class that exposes _getViewFileName to testGetViewFilename and testGetViewFileNameWithTheme, which are the cases

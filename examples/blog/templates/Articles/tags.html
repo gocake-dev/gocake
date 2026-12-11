@@ -1,0 +1,12 @@
+{{assign "title" "Tagged Articles"}}
+<h1>Articles tagged with {{range $i, $tag := .tags}}{{if $i}} or {{end}}{{$tag}}{{end}}</h1>
+<section>
+  {{range .articles}}
+  <article>
+    <h4><a href="/articles/view/{{.Slug}}">{{.Title}}</a></h4>
+    <span>{{.Created.Format "2006-01-02 15:04"}}</span>
+  </article>
+  {{else}}
+  <p>No articles found.</p>
+  {{end}}
+</section>

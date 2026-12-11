@@ -1,0 +1,24 @@
+package {{.Package}}
+
+import (
+	"context"
+
+	"github.com/gocake-dev/gocake/view"
+)
+
+// {{.Name}}Cell is a view cell; register it on Templates with:
+//
+//	templates.RegisterCell("{{.Name}}", func() any { return cell.New{{.Name}}Cell() })
+type {{.Name}}Cell struct {
+	*view.Cell
+}
+
+// New{{.Name}}Cell returns a {{.Name}}Cell ready to render its templates.
+func New{{.Name}}Cell() *{{.Name}}Cell {
+	return &{{.Name}}Cell{Cell: view.NewCell("{{.Name}}")}
+}
+
+// Display is the default action rendered by {{ "{{cell \"" }}{{.Name}}{{ "\"}}" }}.
+func (c *{{.Name}}Cell) Display(_ context.Context) error {
+	return nil
+}

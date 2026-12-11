@@ -1,0 +1,52 @@
+---
+title: "Introduction"
+description: "gocake is a web framework for Go that ports CakePHP 5."
+---
+
+gocake is a web framework for Go that ports CakePHP 5. Someone who knows
+CakePHP will recognise its parts: controllers with actions, tables and
+entities with associations and validation, routes, templates with layouts,
+a console command runner and migrations. A Go programmer will find ordinary
+Go: typed structs instead of arrays, `context.Context` on every request and
+query, and errors returned as values.
+
+## What a controller looks like
+
+A controller embeds `controller.BaseController` and has one method per
+action. This action from the example blog finds an article by its slug,
+together with its tags, and hands it to the template; a missing article
+becomes a 404 page:
+
+```go
+// View shows the article with the slug and its tags, or answers 404.
+func (c *ArticlesController) View(ctx context.Context, slug string) error {
+	article, err := c.Articles.Find().Contain("Tags").Where(map[string]any{c.Articles.AliasField("slug"): slug}).FirstOrFail(ctx)
+	if err != nil {
+		return err
+	}
+	c.Set("article", article)
+	c.ViewBuilder().SetOption("serialize", []string{"article"})
+	return nil
+}
+```
+
+The request's context reaches the query, so a client that goes away cancels
+the database work it started.
+
+## The example applications
+
+Two applications in the repository show the framework at work, and their
+black-box tests run on SQLite, MySQL and PostgreSQL:
+
+| Application | What it shows |
+|---|---|
+| `examples/blog` | The CMS tutorial: articles with tags, user registration and login, pagination, JSON output |
+| `examples/depot` | An inventory with a JSON API on resource routes, scaffolded HTML pages and console commands; its model uses all four association types |
+
+## The state of the port
+
+gocake is being built and is not released yet. The request path, the ORM,
+validation, routing, views, authentication, migrations, code generation and
+scaffolding work end to end in the two applications; other CakePHP packages
+are partly ported or still to come. Every part is ported from CakePHP's own
+source and checked against CakePHP's own test suite, case by case.

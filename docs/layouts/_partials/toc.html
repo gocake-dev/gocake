@@ -1,0 +1,7 @@
+{{- /* The on-page index, from the page's second- and third-level headings. */ -}}
+{{- if .Fragments.Headings }}
+<details class="toc" open>
+  <summary>On this page</summary>
+  {{ .TableOfContents }}
+</details>
+{{- end }}

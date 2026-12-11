@@ -1,0 +1,7 @@
+{{- assign "title" (printf "Missing Method in %s" .class) -}}
+<h1 class="h2">Missing Method in {{.class}}</h1>
+<p class="error lead"><strong>Error: </strong>The action <em>{{.action}}</em> is not defined in <em>{{.class}}</em></p>
+<p>Create <em>{{.class}}::{{.action}}()</em> on the controller.</p>
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

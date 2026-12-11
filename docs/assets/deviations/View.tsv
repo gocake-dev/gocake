@@ -1,0 +1,8 @@
+View/Helper/FormHelperTest::testPassword	gocake never fills a password control from the entity or request data (REV-53, specs/view.md); the case asserts the filled value
+View/Helper/FormHelperTest::testEnumOptions	PHP 8.1 BackedEnum/UnitEnum class reflection for select options does not apply to Go's static type system
+View/Helper/FormHelperTest::testEnumOptionsDeprecationMessage	PHP deprecation warning for passing PHP UnitEnum cases to select options does not apply to Go
+View/Helper/FormHelperTest::testWarningForDeprecatedErrorClassConfig	PHP deprecation warning for CakePHP 4 legacy errorClass helper config key does not apply to Go
+View/StringTemplateTest::testAddClassMethodDeprecatedStringInput	PHP @deprecated test asserting deprecation warning for passing null instead of array to StringTemplate::addClass
+View/StringTemplateTest::testAddClassMethodCurrentClass	PHP @deprecated test asserting deprecation warning for passing non-array (string/null/false/stdClass) to StringTemplate::addClass
+View/StringTemplateTest::testAddClassMethodFallbackToString	PHP @deprecated test asserting deprecation warning for passing string instead of array to StringTemplate::addClass
+View/ViewTest::testMemoryLeakInPaths	PHP runtime memory_get_usage() regression test for a historical PHP reference-cycle leak in View::_paths

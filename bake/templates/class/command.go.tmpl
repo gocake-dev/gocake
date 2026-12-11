@@ -1,0 +1,33 @@
+package {{.Package}}
+
+import (
+	"context"
+
+	"github.com/gocake-dev/gocake/console"
+)
+
+// {{.Name}}Command is the console command `cake {{.CommandName}}`. Add it
+// to the application's commands:
+//
+//	commands.Add("{{.CommandName}}", {{.Package}}.New{{.Name}}Command())
+type {{.Name}}Command struct {
+	console.BaseCommand
+}
+
+// New{{.Name}}Command returns the command.
+func New{{.Name}}Command() *{{.Name}}Command { return &{{.Name}}Command{} }
+
+// Description describes the command in its help and in the list of
+// commands.
+func (c *{{.Name}}Command) Description() string { return "Command description here." }
+
+// BuildOptionParser defines the command's arguments and options.
+func (c *{{.Name}}Command) BuildOptionParser(p *console.OptionParser) *console.OptionParser {
+	return p.SetDescription(c.Description())
+}
+
+// Execute runs the command and returns its exit code; an error ends it as
+// a failure.
+func (c *{{.Name}}Command) Execute(ctx context.Context, args *console.Arguments, io *console.ConsoleIo) (int, error) {
+	return console.CodeSuccess, nil
+}

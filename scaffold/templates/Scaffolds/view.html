@@ -1,0 +1,88 @@
+{{assign "title" .title_for_layout -}}
+<div class="{{.pluralVar}} view">
+<h1>View {{.singularHumanName}}</h1>
+<dl class="row">
+{{- range .scaffoldRecord.Fields}}
+	<dt class="col-sm-3">{{.Label}}</dt>
+	<dd class="col-sm-9">{{if .URL}}<a href="{{.URL}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}&nbsp;</dd>
+{{- end}}
+</dl>
+</div>
+<div class="actions d-flex flex-wrap gap-2 mb-4">
+	<a class="btn btn-primary" href="{{.scaffoldRecord.EditURL}}">Edit {{.singularHumanName}}</a>
+	{{(form).PostButton (printf "Delete %s" .singularHumanName) .scaffoldRecord.DeleteURL "confirm" (printf "Are you sure you want to delete # %s?" .scaffoldRecord.Key) "form.class" "d-inline" "class" "btn btn-outline-danger"}}
+	<a class="btn btn-outline-secondary" href="{{.scaffoldURL}}">List {{.pluralHumanName}}</a>
+{{- if .scaffoldAddURL}}
+	<a class="btn btn-outline-secondary" href="{{.scaffoldAddURL}}">New {{.singularHumanName}}</a>
+{{- end}}
+{{- range .scaffoldAssociated}}
+	<a class="btn btn-outline-secondary" href="{{.ListURL}}">{{.ListTitle}}</a>
+	<a class="btn btn-outline-secondary" href="{{.NewURL}}">{{.NewTitle}}</a>
+{{- end}}
+</div>
+{{- range $rel := .scaffoldRelated}}
+<div class="related mb-4">
+	<h2 class="h4">Related {{.Title}}</h2>
+{{- if eq .Type "hasOne"}}
+{{- range .Records}}
+	<dl class="row">
+{{- range .Fields}}
+		<dt class="col-sm-3">{{.Label}}</dt>
+		<dd class="col-sm-9">{{.Value}}&nbsp;</dd>
+{{- end}}
+	</dl>
+{{- end}}
+	<div class="actions">
+{{- range .Records}}
+{{- if .EditURL}}
+		<a class="btn btn-sm btn-outline-primary" href="{{.EditURL}}">Edit {{$rel.Singular}}</a>
+{{- end}}
+{{- else}}
+{{- if $rel.AddURL}}
+		<a class="btn btn-sm btn-outline-secondary" href="{{$rel.AddURL}}">New {{$rel.Singular}}</a>
+{{- end}}
+{{- end}}
+	</div>
+{{- else}}
+{{- if .Records}}
+	<div class="table-responsive">
+	<table class="table table-sm align-middle">
+	<thead>
+	<tr>
+{{- range .Labels}}
+		<th scope="col">{{.}}</th>
+{{- end}}
+		<th scope="col" class="actions">Actions</th>
+	</tr>
+	</thead>
+	<tbody>
+{{- range .Records}}
+	<tr>
+{{- range .Fields}}
+		<td>{{.Value}}</td>
+{{- end}}
+		<td class="actions text-nowrap">
+{{- if .ViewURL}}
+			<a class="btn btn-sm btn-outline-secondary" href="{{.ViewURL}}">View</a>
+{{- end}}
+{{- if .EditURL}}
+			<a class="btn btn-sm btn-outline-primary" href="{{.EditURL}}">Edit</a>
+{{- end}}
+{{- if .DeleteURL}}
+			{{(form).PostButton "Delete" .DeleteURL "confirm" (printf "Are you sure you want to delete # %s?" .Key) "form.class" "d-inline" "class" "btn btn-sm btn-outline-danger"}}
+{{- end}}
+		</td>
+	</tr>
+{{- end}}
+	</tbody>
+	</table>
+	</div>
+{{- end}}
+	<div class="actions">
+{{- if .AddURL}}
+		<a class="btn btn-sm btn-outline-secondary" href="{{.AddURL}}">New {{.Singular}}</a>
+{{- end}}
+	</div>
+{{- end}}
+</div>
+{{- end}}

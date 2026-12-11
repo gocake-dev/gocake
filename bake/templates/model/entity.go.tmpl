@@ -1,0 +1,36 @@
+package {{.Package}}
+
+import (
+{{- if .NeedsJSON}}
+	"encoding/json"
+{{- end}}
+{{- if .NeedsTime}}
+	"time"
+{{- end}}
+{{if or .NeedsJSON .NeedsTime}}
+{{end}}
+	"github.com/gocake-dev/gocake/orm"
+)
+
+{{.Doc}}
+type {{.Entity}} struct {
+	orm.Entity
+{{- range .ColumnFields}}
+	{{.}}
+{{- end}}
+{{- range .PropertyFields}}
+	// {{.Comment}}
+	{{.Code}}
+{{- end}}
+}
+{{- if .Accessible}}
+
+// Accessible lists the fields request data may set.
+func ({{.Entity}}) Accessible() map[string]bool {
+	return map[string]bool{
+{{- range .Accessible}}
+		{{printf "%q" .}}: true,
+{{- end}}
+	}
+}
+{{- end}}

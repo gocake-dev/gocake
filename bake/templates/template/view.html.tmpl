@@ -1,0 +1,63 @@
+{{- $[[.Singular]] := .[[.Singular]]}}
+<div class="[[.Plural]] view">
+<h1>[[.Display]]</h1>
+<dl class="row">
+[[- range .Columns]]
+	<dt class="col-sm-3">[[.Label]]</dt>
+	<dd class="col-sm-9">[[.Code]]&nbsp;</dd>
+[[- end]]
+[[- range .HasOne]]
+	<dt class="col-sm-3">[[.Label]]</dt>
+	<dd class="col-sm-9">[[.Code]]&nbsp;</dd>
+[[- end]]
+[[- range .Text]]
+	<dt class="col-sm-3">[[.Label]]</dt>
+	<dd class="col-sm-9">[[.Code]]&nbsp;</dd>
+[[- end]]
+</dl>
+</div>
+<div class="actions d-flex flex-wrap gap-2 mb-4">
+	<a class="btn btn-primary" href="[[.URL]]/edit/{{[[.PK]]}}">Edit [[.SingularHum]]</a>
+	{{(form).PostButton "Delete [[.SingularHum]]" (printf "[[.URL]]/delete/%v" [[.PK]]) "confirm" (printf "Are you sure you want to delete # %v?" [[.PK]]) "form.class" "d-inline" "class" "btn btn-outline-danger"}}
+	<a class="btn btn-outline-secondary" href="[[.URL]]">List [[.PluralHuman]]</a>
+	<a class="btn btn-outline-secondary" href="[[.URL]]/add">New [[.SingularHum]]</a>
+[[- range .NavLinks]]
+	<a class="btn btn-outline-secondary" href="[[.URL]]">[[.Title]]</a>
+[[- end]]
+</div>
+[[- range .Related]]
+<div class="related mb-4">
+	<h2 class="h4">[[.Title]]</h2>
+	{{- if [[.Property]]}}
+	<div class="table-responsive">
+	<table class="table table-sm align-middle">
+	<thead>
+	<tr>
+[[- range .Labels]]
+		<th scope="col">[[.]]</th>
+[[- end]]
+		<th scope="col" class="actions">Actions</th>
+	</tr>
+	</thead>
+	<tbody>
+	{{- range [[.Var]] := [[.Property]]}}
+	<tr>
+[[- range .Cells]]
+		<td>[[.]]</td>
+[[- end]]
+		<td class="actions text-nowrap">
+			<a class="btn btn-sm btn-outline-secondary" href="[[.URL]]/view/{{[[.PK]]}}">View</a>
+			<a class="btn btn-sm btn-outline-primary" href="[[.URL]]/edit/{{[[.PK]]}}">Edit</a>
+			{{(form).PostButton "Delete" (printf "[[.URL]]/delete/%v" [[.PK]]) "confirm" (printf "Are you sure you want to delete # %v?" [[.PK]]) "form.class" "d-inline" "class" "btn btn-sm btn-outline-danger"}}
+		</td>
+	</tr>
+	{{- end}}
+	</tbody>
+	</table>
+	</div>
+	{{- end}}
+	<div class="actions">
+		<a class="btn btn-sm btn-outline-secondary" href="[[.URL]]/add">New [[.Singular]]</a>
+	</div>
+</div>
+[[- end]]

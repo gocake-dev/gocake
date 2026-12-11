@@ -1,0 +1,79 @@
+{{assign "title" .title_for_layout -}}
+<div class="{{.pluralVar}} index">
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+	<h1 class="mb-0">{{.pluralHumanName}}</h1>
+{{- if .scaffoldAddURL}}
+	<a class="btn btn-primary" href="{{.scaffoldAddURL}}">New {{.singularHumanName}}</a>
+{{- end}}
+</div>
+{{- if .scaffoldFilters}}
+<form method="get" action="{{.scaffoldURL}}" class="row g-2 align-items-end mb-3">
+{{- range .scaffoldFilters}}
+{{- $cur := .Value}}
+	<div class="col-auto">
+		<label class="form-label small text-muted mb-1" for="filter-{{.Param}}">{{.Label}}</label>
+{{- if .Options}}
+		<select class="form-select form-select-sm" name="{{.Param}}" id="filter-{{.Param}}">
+			<option value="">All {{.Label}}</option>
+{{- range .Options}}
+			<option value="{{.Value}}"{{if eq .Value $cur}} selected{{end}}>{{.Text}}</option>
+{{- end}}
+		</select>
+{{- else}}
+		<input type="search" class="form-control form-control-sm" name="{{.Param}}" id="filter-{{.Param}}" value="{{.Value}}" placeholder="{{.Label}}">
+{{- end}}
+	</div>
+{{- end}}
+	<div class="col-auto">
+		<button type="submit" class="btn btn-sm btn-outline-primary">Filter</button>
+{{- if .scaffoldHasActiveFilters}}
+		<a class="btn btn-sm btn-outline-secondary" href="{{.scaffoldURL}}">Reset</a>
+{{- end}}
+	</div>
+</form>
+{{- end}}
+<div class="table-responsive">
+<table class="table table-striped align-middle">
+<thead>
+<tr>
+{{- range .scaffoldFields}}
+	<th scope="col">{{(paginator).Sort .}}</th>
+{{- end}}
+	<th scope="col" class="actions">Actions</th>
+</tr>
+</thead>
+<tbody>
+{{- range .scaffoldRecords}}
+<tr>
+{{- range .Fields}}
+	<td>{{if .URL}}<a href="{{.URL}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}</td>
+{{- end}}
+	<td class="actions text-nowrap">
+		<a class="btn btn-sm btn-outline-secondary" href="{{.ViewURL}}">View</a>
+		<a class="btn btn-sm btn-outline-primary" href="{{.EditURL}}">Edit</a>
+		{{(form).PostButton "Delete" .DeleteURL "confirm" (printf "Are you sure you want to delete # %s?" .Key) "form.class" "d-inline" "class" "btn btn-sm btn-outline-danger"}}
+	</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+<nav aria-label="Pages">
+	<ul class="pagination">
+		{{(paginator).Prev "< previous"}}
+		{{(paginator).Numbers}}
+		{{(paginator).Next "next >"}}
+	</ul>
+</nav>
+</div>
+{{- if .scaffoldAssociated}}
+<div class="actions">
+	<h2 class="h5">Related</h2>
+	<div class="d-flex flex-wrap gap-2">
+{{- range .scaffoldAssociated}}
+		<a class="btn btn-sm btn-outline-secondary" href="{{.ListURL}}">{{.ListTitle}}</a>
+		<a class="btn btn-sm btn-outline-secondary" href="{{.NewURL}}">{{.NewTitle}}</a>
+{{- end}}
+	</div>
+</div>
+{{- end}}

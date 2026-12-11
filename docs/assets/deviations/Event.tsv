@@ -1,0 +1,2 @@
+Event/Decorator/ConditionDecoratorTest::testCallableRuntimeException	ConditionDecorator.If and Unless are typed func(*Event) bool fields, so a condition that is not callable cannot be written; the compiler rejects what PHP checks at run time
+Event/EventManagerTest::testEventWithoutSubjectWorksWithReturningListener	CakePHP 5.2 deprecates returning a value from a listener in favour of setResult(); a Go listener returns only an error and sets its result with Event.SetResult

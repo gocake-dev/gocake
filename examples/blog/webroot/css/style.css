@@ -1,0 +1,44 @@
+/*
+ * The blog's theme, linked after Bootstrap. It restyles the default look
+ * with Bootstrap's CSS variables; light and dark follow the reader's
+ * setting.
+ */
+:root {
+  --bs-primary: #b3261e;
+  --bs-primary-rgb: 179, 38, 30;
+  --bs-link-color: #b3261e;
+  --bs-link-color-rgb: 179, 38, 30;
+  --bs-link-hover-color: #8c1d17;
+  --bs-link-hover-color-rgb: 140, 29, 23;
+  --bs-body-font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bs-border-radius: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bs-body-color: #dee2e6;
+    --bs-body-color-rgb: 222, 226, 230;
+    --bs-body-bg: #16181b;
+    --bs-body-bg-rgb: 22, 24, 27;
+    --bs-emphasis-color: #fff;
+    --bs-secondary-color: rgba(222, 226, 230, 0.75);
+    --bs-tertiary-bg: #22252a;
+    --bs-border-color: #3d434a;
+    --bs-link-color: #f2847c;
+    --bs-link-color-rgb: 242, 132, 124;
+    --bs-link-hover-color: #f6a9a3;
+    --bs-link-hover-color-rgb: 246, 169, 163;
+  }
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--bs-primary);
+  --bs-btn-border-color: var(--bs-primary);
+  --bs-btn-hover-bg: #8c1d17;
+  --bs-btn-hover-border-color: #8c1d17;
+  --bs-btn-active-bg: #8c1d17;
+  --bs-btn-active-border-color: #8c1d17;
+}
+
+.error-message { color: var(--bs-danger); }

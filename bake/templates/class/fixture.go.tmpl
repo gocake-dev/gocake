@@ -1,0 +1,20 @@
+package {{.Package}}
+
+import (
+	"github.com/gocake-dev/gocake/testsuite"
+)
+
+// {{.Name}}Fixture defines test rows for the {{.CommandName}} table.
+type {{.Name}}Fixture struct {
+	testsuite.TestFixture
+}
+
+// New{{.Name}}Fixture returns a {{.Name}}Fixture initialized with its table name.
+func New{{.Name}}Fixture() *{{.Name}}Fixture {
+	return &{{.Name}}Fixture{
+		TestFixture: testsuite.TestFixture{
+			Name:  "{{.Name}}Fixture",
+			Table: "{{.CommandName}}",
+		},
+	}
+}

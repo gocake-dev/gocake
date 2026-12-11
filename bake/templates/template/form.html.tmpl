@@ -1,0 +1,22 @@
+{{- $[[.Singular]] := .[[.Singular]]}}
+<div class="[[.Plural]] form">
+<h1>[[.Legend]]</h1>
+{{(form).Create $[[.Singular]]}}
+<fieldset>
+	<legend class="visually-hidden">[[.Legend]]</legend>
+[[- range .Controls]]
+	[[.]]
+[[- end]]
+</fieldset>
+{{(form).Submit "Submit"}}
+{{(form).End}}
+</div>
+<div class="actions d-flex flex-wrap gap-2">
+[[- if ne .Action "add"]]
+	{{(form).PostButton "Delete" (printf "[[.URL]]/delete/%v" [[.PK]]) "confirm" (printf "Are you sure you want to delete # %v?" [[.PK]]) "form.class" "d-inline" "class" "btn btn-outline-danger"}}
+[[- end]]
+	<a class="btn btn-outline-secondary" href="[[.URL]]">List [[.PluralHuman]]</a>
+[[- range .NavLinks]]
+	<a class="btn btn-outline-secondary" href="[[.URL]]">[[.Title]]</a>
+[[- end]]
+</div>

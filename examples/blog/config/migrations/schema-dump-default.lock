@@ -1,0 +1,494 @@
+{
+  "articles": {
+    "name": "articles",
+    "columns": [
+      {
+        "Name": "id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": true,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "user_id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "title",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 255,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "slug",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 191,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "body",
+        "Type": "text",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "published",
+        "Type": "boolean",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": 0,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "created",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "modified",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "indexes": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "articles_user_id_index",
+        "Type": "index",
+        "Columns": [
+          "user_id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "articles_slug_index",
+        "Type": "unique",
+        "Columns": [
+          "slug"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      },
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "primary",
+        "Type": "primary",
+        "Columns": [
+          "id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  },
+  "articles_tags": {
+    "name": "articles_tags",
+    "columns": [
+      {
+        "Name": "article_id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "tag_id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "indexes": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "articles_tags_tag_id_index",
+        "Type": "index",
+        "Columns": [
+          "tag_id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "sqlite_autoindex_articles_tags_1",
+        "Type": "primary",
+        "Columns": [
+          "article_id",
+          "tag_id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  },
+  "tags": {
+    "name": "tags",
+    "columns": [
+      {
+        "Name": "id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": true,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "title",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 191,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "created",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "modified",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "tags_title_index",
+        "Type": "unique",
+        "Columns": [
+          "title"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      },
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "primary",
+        "Type": "primary",
+        "Columns": [
+          "id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  },
+  "users": {
+    "name": "users",
+    "columns": [
+      {
+        "Name": "id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": true,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "email",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 255,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "password",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 255,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "created",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "modified",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "users_email_index",
+        "Type": "unique",
+        "Columns": [
+          "email"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      },
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "primary",
+        "Type": "primary",
+        "Columns": [
+          "id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  }
+}

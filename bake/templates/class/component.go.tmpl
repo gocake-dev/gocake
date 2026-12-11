@@ -1,0 +1,27 @@
+package {{.Package}}
+
+import "github.com/gocake-dev/gocake/controller"
+
+// {{.Name}}ComponentConfig is the configuration of the {{.Name}}
+// component; its zero value is the default configuration.
+type {{.Name}}ComponentConfig struct{}
+
+// {{.Name}}Component is logic that controllers share. A controller makes
+// it for the request it handles, in its BeforeFilter:
+//
+//	c.{{.Name}} = {{.Package}}.New{{.Name}}Component(&c.BaseController, {{.Package}}.{{.Name}}ComponentConfig{})
+type {{.Name}}Component struct {
+	ctrl   *controller.BaseController
+	config {{.Name}}ComponentConfig
+}
+
+// New{{.Name}}Component returns the component of ctrl.
+func New{{.Name}}Component(ctrl *controller.BaseController, config {{.Name}}ComponentConfig) *{{.Name}}Component {
+	return &{{.Name}}Component{ctrl: ctrl, config: config}
+}
+
+// Controller returns the controller the component works for.
+func (c *{{.Name}}Component) Controller() *controller.BaseController { return c.ctrl }
+
+// Config returns the component's configuration.
+func (c *{{.Name}}Component) Config() {{.Name}}ComponentConfig { return c.config }

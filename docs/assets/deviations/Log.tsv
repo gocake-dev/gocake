@@ -1,0 +1,2 @@
+Log/LogTest::testImportingLoggers	PHP app-namespace and plugin dot-syntax class string resolution via App::className does not apply in Go; callers register constructed Engine/slog.Handler values or typed Factory functions directly (TestFacadeConfigVariants, TestFacadeFactory, TestFacadeNativeHandler).
+Log/Engine/ConsoleLogTest::testJsonFormatterFlags	PHP json_encode bitmask flags such as JSON_HEX_QUOT (escaping double quotes as \u0022) have no counterpart in Go's log/slog.JSONHandler or encoding/json, which JsonFormatter delegates to without hand-rolling a JSON encoder.

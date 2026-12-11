@@ -1,0 +1,36 @@
+Controller/Component/FlashComponentTest::testCallWithNamedParams	PHP named arguments (message:, options:) to __call; Go has positional arguments only, and testCall's behaviour is ported in TestFlashComponentCall
+Controller/ComponentRegistryTest::testLoadWithContainer	PHP service container DI for components; PRD 'Service container': gocake passes dependencies as Go constructor arguments
+Controller/ComponentRegistryTest::testLoadWithContainerAutoWiring	PHP ReflectionContainer auto-wiring for component constructors; Go has no DI container auto-wiring
+Controller/ComponentRegistryTest::testLoadWithManualDependencyInjection	PHP League Container manual argument registration for components; gocake uses Go constructor arguments
+Controller/ComponentRegistryTest::testLoadWithSharedInstance	PHP Container shared component registration; gocake passes shared dependencies via Go constructor arguments
+Controller/ComponentRegistryTest::testMagicSet	PHP magic __set property overload on ComponentRegistry; Go calls ComponentRegistry.Set explicitly (tested in TestComponentRegistrySetUnloadReset)
+Controller/ComponentRegistryTest::testUnset	PHP magic __unset property overload on ComponentRegistry; Go calls ComponentRegistry.Unload explicitly (tested in TestComponentRegistrySetUnloadReset)
+Controller/ControllerFactoryTest::testAbstractClassFailure	Go has no abstract classes; Factory.Register accepts only concrete constructors, and unregistered names return MissingControllerError (TestFactoryMissingController)
+Controller/ControllerFactoryTest::testInterfaceFailure	Go cannot instantiate an interface by class name; Factory.Register accepts only concrete constructors
+Controller/ControllerFactoryTest::testCreateWithContainerDependenciesNoController	PHP service container controller instantiation; PRD 'Service container': controllers take dependencies as Go constructor arguments
+Controller/ControllerFactoryTest::testCreateWithContainerDependenciesWithController	PHP service container controller instantiation; PRD 'Service container': controllers take dependencies as Go constructor arguments
+Controller/ControllerFactoryTest::testCreateWithContainerDependenciesWithObjectRouteParam	PHP untyped params.pass carrying arbitrary stdClass objects for action DI; Go routing.Params.Pass is []string and controllers use constructor arguments
+Controller/ControllerFactoryTest::testCreateWithNonStringScalarRouteParam	PHP untyped params.pass carrying raw float/int/bool/array values; Go routing.Params.Pass is []string coerced to typed parameters (TestInvokeCoercion)
+Controller/ControllerFactoryTest::testInvokeComponentFromContainer	PHP service container DI for components loaded by controllers; PRD 'Service container': gocake uses Go constructor arguments
+Controller/ControllerFactoryTest::testInvokeInjectOptionalParameterDefined	PHP service container action parameter injection; PRD 'Service container': controllers take dependencies as Go constructor arguments
+Controller/ControllerFactoryTest::testInvokeInjectParametersOptionalNotDefined	PHP service container action parameter injection; PRD 'Service container': controllers take dependencies as Go constructor arguments
+Controller/ControllerFactoryTest::testInvokeInjectParametersOptionalWithPassedParameters	PHP service container action parameter injection; PRD 'Service container': controllers take dependencies as Go constructor arguments
+Controller/ControllerFactoryTest::testInvokeInjectParametersRequiredDefined	PHP service container action parameter injection; PRD 'Service container': controllers take dependencies as Go constructor arguments
+Controller/ControllerFactoryTest::testInvokeInjectParametersRequiredNotDefined	PHP service container action parameter injection; PRD 'Service container': controllers take dependencies as Go constructor arguments
+Controller/ControllerFactoryTest::testInvokeInjectParametersRequiredWithPassedParameters	PHP service container action parameter injection; PRD 'Service container': controllers take dependencies as Go constructor arguments
+Controller/ControllerFactoryTest::testInvokeOptionalStringParam	Go has no default parameter values in function signatures; optional action arguments use a variadic parameter (specs/controller.md)
+Controller/ControllerFactoryTest::testInvokeOptionalTypedParam	Go has no default parameter values in function signatures; optional action arguments use a variadic parameter (specs/controller.md)
+Controller/ControllerFactoryTest::testInvokePassedParamUnsupportedReflectionType	PHP ReflectionUnionType parameter bypassing coercion; Go has no union parameter types
+Controller/ControllerFactoryTest::testInvokePassedParamUnsupportedType	PHP iterable parameter failing runtime coercion; Go's IsAction rejects methods with non-convertible parameter types upfront (specs/controller.md)
+Controller/ControllerFactoryTest::testInvokeRequestToDtoAttribute	PHP 8 #[RequestToDto] reflection parameter attribute; Go has no runtime parameter attributes
+Controller/ControllerFactoryTest::testInvokeRequestToDtoBodySource	PHP 8 #[RequestToDto] reflection parameter attribute; Go has no runtime parameter attributes
+Controller/ControllerFactoryTest::testInvokeRequestToDtoQuerySource	PHP 8 #[RequestToDto] reflection parameter attribute; Go has no runtime parameter attributes
+Controller/ControllerFactoryTest::testInvokeRequestToDtoRequestSource	PHP 8 #[RequestToDto] reflection parameter attribute; Go has no runtime parameter attributes
+Controller/ControllerTest::testAutoLoadTableUsingFqcn	PHP FQCN class string discovery (ArticlesTable::class via App::shortName); Go has no runtime class discovery and resolves explicit aliases via ModelAware.SetDefaultModelClass
+Controller/ControllerTest::testGetActionArgsReflection	PHP ReflectionFunction inspecting parameter names and class DI type hints; Go has no runtime parameter names or container action DI
+Controller/ControllerTest::testGetActionProtected	PHP protected method visibility; Go has only exported vs unexported methods, and unexported methods are rejected in TestControllerActionVisibilityAndReturn
+Controller/ControllerTest::testInvokeActionException	PHP runtime AssertionError when an action returns a string instead of ?Response; Go checks the func(context.Context, ...) error action signature via IsAction
+Controller/ControllerTest::testLoadComponentNameClashWithDefaultTable	PHP triggerWarning when magic __get clashes between default table and component alias; Go has no magic __get or runtime warnings
+Controller/ControllerTest::testLoadComponentWithContainer	PHP service container DI for components; PRD 'Service container': gocake uses Go constructor arguments
+Controller/ControllerTest::testTableAutoload	PHP magic __get auto-loading $controller->Articles on property access; Go calls BaseController.FetchModel explicitly (TestControllerModelAwareAndTables)
+Controller/ControllerTest::testUndefinedPropertyError	PHP magic __get triggering E_USER_NOTICE for an undefined property; Go catches undefined struct fields at compile time

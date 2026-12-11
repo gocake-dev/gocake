@@ -1,0 +1,7 @@
+{{- assign "title" "Missing Helper" -}}
+<h1 class="h2">Missing Helper</h1>
+<p class="error lead"><strong>Error: </strong><em>{{.pluginDot}}{{.class}}</em> could not be found.</p>
+<p>Create the class <em>{{.class}}</em> below in file: {{.class}}.go</p>
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

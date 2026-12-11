@@ -1,0 +1,664 @@
+{
+  "categories": {
+    "name": "categories",
+    "columns": [
+      {
+        "Name": "id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": true,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "name",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 255,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "group",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 100,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "order",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": "0",
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "primary",
+        "Type": "primary",
+        "Columns": [
+          "id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  },
+  "categories_products": {
+    "name": "categories_products",
+    "columns": [
+      {
+        "Name": "category_id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "product_id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "indexes": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "categories_products_product_id_index",
+        "Type": "index",
+        "Columns": [
+          "product_id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "sqlite_autoindex_categories_products_1",
+        "Type": "primary",
+        "Columns": [
+          "category_id",
+          "product_id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  },
+  "product_details": {
+    "name": "product_details",
+    "columns": [
+      {
+        "Name": "id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": true,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "product_id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "sku",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 64,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "weight",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "indexes": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "product_details_product_id_index",
+        "Type": "index",
+        "Columns": [
+          "product_id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "product_details_sku_index",
+        "Type": "unique",
+        "Columns": [
+          "sku"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      },
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "primary",
+        "Type": "primary",
+        "Columns": [
+          "id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  },
+  "products": {
+    "name": "products",
+    "columns": [
+      {
+        "Name": "id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": true,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "supplier_id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "name",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 255,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "price",
+        "Type": "decimal",
+        "BaseType": "",
+        "Length": 10,
+        "Precision": 2,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "created",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "modified",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "indexes": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "products_supplier_id_index",
+        "Type": "index",
+        "Columns": [
+          "supplier_id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "primary",
+        "Type": "primary",
+        "Columns": [
+          "id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  },
+  "stock_movements": {
+    "name": "stock_movements",
+    "columns": [
+      {
+        "Name": "id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": true,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "product_id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "quantity",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "note",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 255,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "created",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "indexes": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "stock_movements_product_id_index",
+        "Type": "index",
+        "Columns": [
+          "product_id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "primary",
+        "Type": "primary",
+        "Columns": [
+          "id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  },
+  "suppliers": {
+    "name": "suppliers",
+    "columns": [
+      {
+        "Name": "id",
+        "Type": "integer",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": true,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "name",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 255,
+        "Precision": null,
+        "Null": false,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "email",
+        "Type": "string",
+        "BaseType": "",
+        "Length": 255,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "created",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      },
+      {
+        "Name": "modified",
+        "Type": "datetime",
+        "BaseType": "",
+        "Length": null,
+        "Precision": null,
+        "Null": true,
+        "Default": null,
+        "Unsigned": false,
+        "AutoIncrement": false,
+        "Comment": "",
+        "Collate": "",
+        "OnUpdate": "",
+        "Fixed": false,
+        "Srid": null,
+        "GeometryType": "",
+        "Generated": ""
+      }
+    ],
+    "keys": [
+      {
+        "Definition": "",
+        "Expressions": null,
+        "Name": "primary",
+        "Type": "primary",
+        "Columns": [
+          "id"
+        ],
+        "Length": {},
+        "Constraint": "",
+        "Include": null,
+        "AccessMethod": ""
+      }
+    ]
+  }
+}

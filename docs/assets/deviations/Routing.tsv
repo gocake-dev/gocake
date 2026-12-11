@@ -1,0 +1,7 @@
+Routing/Route/RouteTest::testCompileWithUnicodePatterns	The test switches PCRE between byte and Unicode modes for the same pattern. Go regular expressions always match Unicode code points.
+Routing/Route/RouteTest::testSetState	PHP restores var_export output through __set_state. Go routes are constructed from their typed definition and have no exported PHP object state.
+Routing/RouterTest::testCustomRouteException	PHP looks up an invalid route class by string at runtime. Go accepts a typed RouteClass constructor.
+Routing/RouterTest::testRouteInvalidDefaults	PHP accepts a boolean plugin default and rejects it at runtime. Go route defaults are a string-to-string map.
+Routing/RouterTest::testSetRequestContextPsr	PHP derives the mount point from PHP_SELF and the executing front controller's filename; a Go binary has no front controller file. The same assertions on a request with an explicit base are TestRouterBaseDirectory (testSetRequestContextCakePHP); the base is the request's routing.BaseAttribute.
+Routing/RouterTest::testUsingCustomRouteClassPluginDotSyntax	The assertion exercises PHP autoloading of a class by plugin-qualified string. Go imports a plugin's route constructor directly.
+Routing/RouterTest::testFullBaseURLFromRequest	CakePHP derives an unset public origin from the request Host. gocake never trusts the Host header (PRD: absolute URLs come from APP_BASE_URL): with no full base URL set, full URLs are paths only (specs/routing.md, Router state).

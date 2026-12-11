@@ -1,0 +1,40 @@
+gocake is a port to Go of CakePHP and several of its plugins. Its design,
+behaviour, error messages and many of its test cases are derived from:
+
+  CakePHP          https://github.com/cakephp/cakephp         (5.x, 5.4.5)
+  Authentication   https://github.com/cakephp/authentication  (3.x)
+  Migrations       https://github.com/cakephp/migrations      (4.x)
+  Authorization    https://github.com/cakephp/authorization   (3.x)
+  Bake             https://github.com/cakephp/bake            (3.x)
+  CakePHP 2        https://github.com/cakephp/cakephp         (2.10.24; scaffolding only)
+  Application      https://github.com/cakephp/app             (5.x; the CMS tutorial's structure)
+
+Those projects are distributed under the MIT License. Their copyright and
+permission notice follows, as that license requires.
+
+--------------------------------------------------------------------------------
+
+Copyright (c) 2005-present, Cake Software Foundation, Inc. (https://cakefoundation.org)
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The default user interface uses Bootstrap (https://getbootstrap.com/),
+version 5.3.9, Copyright 2011-2026 The Bootstrap Authors, MIT licence.
+Its files and licence text are in third_party/bootstrap/.

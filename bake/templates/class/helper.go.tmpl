@@ -1,0 +1,33 @@
+package {{.Package}}
+
+import "github.com/gocake-dev/gocake/view"
+
+// {{.Name}}HelperConfig is the configuration of the {{.Name}} helper; its
+// zero value is the default configuration.
+type {{.Name}}HelperConfig struct{}
+
+// {{.Name}}Helper is presentation logic for templates. Add it to the
+// application's templates, where pages reach it as {{"{{"}}({{.HelperName}}).Method{{"}}"}}:
+//
+//	templates.AddHelper("{{.HelperName}}", {{.Package}}.{{.Name}}HelperFactory({{.Package}}.{{.Name}}HelperConfig{}))
+type {{.Name}}Helper struct {
+	view   *view.View
+	config {{.Name}}HelperConfig
+}
+
+// New{{.Name}}Helper returns the helper of the view v.
+func New{{.Name}}Helper(v *view.View, config {{.Name}}HelperConfig) *{{.Name}}Helper {
+	return &{{.Name}}Helper{view: v, config: config}
+}
+
+// {{.Name}}HelperFactory returns the factory that makes the helper for
+// each view, with config.
+func {{.Name}}HelperFactory(config {{.Name}}HelperConfig) view.HelperFactory {
+	return func(v *view.View) any { return New{{.Name}}Helper(v, config) }
+}
+
+// View returns the view the helper renders for.
+func (h *{{.Name}}Helper) View() *view.View { return h.view }
+
+// Config returns the helper's configuration.
+func (h *{{.Name}}Helper) Config() {{.Name}}HelperConfig { return h.config }

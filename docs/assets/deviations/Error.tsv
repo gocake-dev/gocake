@@ -1,0 +1,16 @@
+Error/DebuggerTest::testDocRef	PHP ini_set('docref_root', 'https://secure.php.net/'): Go has no PHP INI docref setting for runtime error links.
+Error/DebuggerTest::testExportVarTypedProperty	PHP 7.4+ uninitialized typed property via eval() and ReflectionProperty::isInitialized: Go struct fields always have zero values and cannot be uninitialized.
+Error/DebuggerTest::testExportVarSplFixedArray	PHP SplFixedArray SPL class and PHP < 8.3 get_object_vars quirk (skipped on PHP 8.3+): Go has typed slices and arrays rather than PHP SPL containers.
+Error/DebuggerTest::testExportVarMockObject	PHPUnit getMockBuilder() mock class name export: Go tests have no PHPUnit mock objects.
+Error/ExceptionTrapTest::testHandleFatalErrorWhenCompileError	PHP E_COMPILE_ERROR handled at runtime: Go is compiled ahead of time and cannot encounter compile errors at runtime.
+Error/ExceptionTrapTest::testHandleFatalShutdownNoError	PHP error_clear_last() and register_shutdown_function shutdown hook: Go has no PHP shutdown error buffer.
+Error/ExceptionTrapTest::testHandleLastErrorIncludesFatalErrorTrace	PHP 8.5 error_get_last() array with E_ERROR and trace key: Go captures panic stacks through runtime/debug rather than PHP's error_get_last().
+Error/ExceptionTrapTest::testHandleShutdownNoOp	PHP register_shutdown_function and error_get_last() with no error: Go has no PHP shutdown hook.
+Error/ExceptionTrapTest::testIncreaseMemoryLimit	PHP ini_get/ini_set('memory_limit') adjustment on fatal error: Go has no PHP INI memory_limit setting.
+Error/FunctionsGlobalTest::testBreakpointWithoutPsysh	PHP eval(breakpoint()) launching psy/psysh interactive REPL: Go is compiled and has no eval() or PsySH.
+Error/FunctionsGlobalTest::testDebug	PHP global-namespace wrapper duplicating Error/FunctionsTest::testDebug: Go packages do not split functions into namespaced and global copies.
+Error/FunctionsGlobalTest::testStackTrace	PHP global-namespace wrapper duplicating Error/FunctionsTest::testStackTrace: Go packages do not split functions into namespaced and global copies.
+Error/Middleware/ErrorHandlerMiddlewareTest::testExceptionArgs	PHP ini_set('zend.exception_ignore_args', '0'): Go has no Zend engine INI settings or exception argument capture.
+Error/Middleware/ErrorHandlerMiddlewareTest::testHandlePHP7Error	PHP 7 Error vs Exception Throwable split: Go has a single error interface (and panics are covered by TestPanicIsAServerErrorPage).
+Error/PhpErrorTest::testMappings	PHP E_ERROR/E_WARNING/E_NOTICE/E_USER_DEPRECATED/E_STRICT bitmask constants and PHP 8.4 E_STRICT version check: Go has no PHP E_* bitmask constants; RuntimeError uses typed ErrorLevel values.
+Error/Renderer/WebExceptionRendererTest::testDeprecatedHttpErrorCodeMapping	CakePHP 5.2 PHP runtime deprecation warning for WebExceptionRenderer::$exceptionHttpCodes: Go marks deprecated APIs with doc comments checked at build time rather than runtime E_USER_DEPRECATED notices.

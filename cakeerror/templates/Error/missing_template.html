@@ -1,0 +1,9 @@
+{{- assign "title" "Missing Template" -}}
+<h1 class="h2">Missing Template</h1>
+<p class="error lead"><strong>Error: </strong>{{.message}}</p>
+{{- if .file}}
+<p>Confirm you have created the file: <em>{{.file}}</em></p>
+{{- end}}
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

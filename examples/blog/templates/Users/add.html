@@ -1,0 +1,12 @@
+{{assign "title" "Register"}}
+<h1>Register</h1>
+<div class="users form">
+  {{(form).Create .user}}
+  <fieldset>
+    <legend>Register</legend>
+    {{(form).Control "email"}}
+    {{(form).Control "password" "value" ""}}
+  </fieldset>
+  {{(form).Button "Register"}}
+  {{(form).End}}
+</div>

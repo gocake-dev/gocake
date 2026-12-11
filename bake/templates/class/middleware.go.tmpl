@@ -1,0 +1,22 @@
+package {{.Package}}
+
+import "github.com/gocake-dev/gocake/cakehttp"
+
+// {{.Name}}Middleware processes every request on its way to the
+// controller and the response on its way back. Add it to the
+// application's middleware queue:
+//
+//	queue.Add({{.Package}}.New{{.Name}}Middleware())
+//
+// It serves requests concurrently, so it keeps no per-request state in
+// itself.
+type {{.Name}}Middleware struct{}
+
+// New{{.Name}}Middleware returns the middleware.
+func New{{.Name}}Middleware() *{{.Name}}Middleware { return &{{.Name}}Middleware{} }
+
+// Process hands the request to next and returns its response; return a
+// response of its own instead to stop the request here.
+func (m *{{.Name}}Middleware) Process(req *cakehttp.ServerRequest, next cakehttp.Handler) (*cakehttp.Response, error) {
+	return next.Handle(req)
+}

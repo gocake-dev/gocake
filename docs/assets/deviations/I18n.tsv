@@ -1,0 +1,6 @@
+I18n/FunctionsGlobalTest::testTranslationFunctions	PHP global namespace wrappers (functions_global.php) delegate to namespaced Cake\I18n functions; Go has package-level functions only (i18n.T, Tn, Td, Tdn, Tx, Txn, Tdx, Tdxn)
+I18n/FunctionsGlobalTest::testToDateTimeAndToDate	PHP global namespace wrappers for toDateTime/toDate do not apply in Go, where i18n.ToDateTime and i18n.ToDate are package-level functions covered by FunctionsTest
+I18n/I18nTest::testCreateCustomTranslationInvokable	Tests CakePHP 5.3 deprecated PHP loader returning a second __invoke callable and asserting a PHP runtime deprecation warning; Go uses typed PackageLoader/DomainLoader functions
+I18n/DateTimeTest::testToStringInvalidFrozen	Duplicate of testToStringInvalid kept in CakePHP 5 after FrozenTime became a class_alias of DateTime; Go i18n.DateTime is always immutable
+I18n/DateTimeTest::testToStringInvalidZeros	PHP/MySQL '0000-00-00' zero-date rollover (-0001-11-30) is a PHP/OS-dependent quirk skipped on 32-bit/Windows in CakePHP itself; Go rejects invalid calendar date 0000-00-00
+I18n/DateTimeTest::testToQuarterWithRange	Tests CakePHP 5.3 PHP E_USER_DEPRECATED warning on DateTime::toQuarter(true) union return type int|array; Go splits strongly typed ToQuarter() int and ToQuarterRange() [2]string

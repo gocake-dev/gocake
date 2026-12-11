@@ -1,0 +1,22 @@
+Validation/ValidationTest::testEnumNonBacked	Go's enum validation constrains backing types to strings and integers at compile time. There is no runtime non-backed enum class to pass.
+Validation/ValidationTest::testEnumNonEnum	Go's enum validation accepts typed cases rather than a runtime PHP class name. A non-enum class cannot be supplied.
+Validation/ValidatorTest::testAddNestedSingleProviders	Go rules capture their providers in closures, so a nested record has no provider registry to synchronize.
+Validation/ValidatorTest::testAddNestedManyProviders	Go rules capture their providers in closures, so nested rows have no provider registry to synchronize.
+Validation/ValidatorTest::testProvider	Go rule functions bind their dependencies directly and have no named provider registry.
+Validation/ValidatorTest::testDebugInfo	PHP calls __debugInfo to customize var_dump of private state. Go has no equivalent object dump hook.
+Validation/ValidatorTest::testLengthBetweenFailure	LengthBetween takes two required integer bounds. A call with only one bound fails to compile.
+Validation/ValidatorTest::testRangeFailure	Validator.Range takes two required numeric bounds. A call with only one bound fails to compile.
+Validation/ValidatorTest::testEnumNonBacked	EnumCases constrains backing types to strings and integers at compile time. Non-backed enums cannot be supplied.
+Validation/ValidatorTest::testEnumNonEnum	Validator.Enum accepts a typed enum case list. A class name cannot be passed in its place.
+Validation/ValidatorTest::testAddingDefaultProvider	Go binds rules to functions and has no process-wide default provider registry to populate.
+Validation/ValidatorTest::testGetDefaultProvider	Go binds rules to functions and has no process-wide default provider registry to query.
+Validation/ValidatorTest::testRemoveDefaultProvider	Go binds rules to functions and has no process-wide default provider registry to remove entries from.
+Validation/ValidationTest::testMimeTypeCaseInsensitive	The case detects an Algol 68 source file by its keywords, which only libmagic's language rules do; gocake detects by content signatures (http.DetectContentType refined for SVG and zip containers) and reports text/plain. TestMimeTypeCaseInsensitive asserts the same case-insensitive matching on a detected SVG file.
+Validation/ValidationTest::testMimeTypeFalse	The file rules never open a string as a path (SEC-01: request data carries strings, so a client could make a rule read any server file). A caller with a server path opens it with os.Open, which reports the missing file before any rule runs; there is no path for MimeType to fail on.
+Validation/RulesProviderTest::testCustomObject	Go rules are closures capturing their dependencies directly; CakePHP's string-dispatched RulesProvider wrapper is not ported (specs/validation.md).
+Validation/RulesProviderTest::testProxyToValidation	Go rules invoke functions directly rather than proxying string method names through RulesProvider (specs/validation.md).
+Validation/ValidationRuleTest::testCustomMethodMissingError	PHP raises a runtime Error when calling an undefined string method name on a provider; Go binds Rule.Func at compile time (specs/validation.md).
+Validation/ValidationSetTest::testArrayAccessExists	Go structs do not support PHP ArrayAccess bracket syntax; ValidationSet.Has provides the same lookup (tested in TestValidationSetHasName).
+Validation/ValidationSetTest::testArrayAccessGet	Go structs do not support PHP ArrayAccess bracket syntax; ValidationSet.Rule provides the same lookup (tested in validator_test.go).
+Validation/ValidationSetTest::testArrayAccessSet	Go structs do not support PHP ArrayAccess bracket syntax; ValidationSet.Add provides the same operation (tested in validator_test.go).
+Validation/ValidationSetTest::testArrayAccessUnset	Go structs do not support PHP ArrayAccess bracket syntax; ValidationSet.Remove provides the same operation (tested in validator_test.go).

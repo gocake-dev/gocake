@@ -1,0 +1,3 @@
+Utility/TextTest::testTruncateLegacy	sets mb_internal_encoding to ISO-8859-1 so the UTF-8 ellipsis counts three bytes; Go strings are always UTF-8 (TestTruncateEntityAtStart runs the same calls)
+Utility/TextTest::testTransliterate	its Japanese, Chinese and Korean rows need ICU Any-Latin for Han, Kana and Hangul, which Go lacks (specs/utility.md); the other rows pass: Latin, Cyrillic and identity in TestTransliterateLatinAndCyrillic, the ICU-rules German row as a Go Transliterator in TestTransliterateGermanRules
+Utility/TextTest::testGetSetTransliteratorId	gets and sets an ICU transliterator id string; Go has no ICU to build a transliterator from an id (specs/utility.md)

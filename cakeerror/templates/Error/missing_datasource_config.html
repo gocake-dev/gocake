@@ -1,0 +1,6 @@
+{{- assign "title" "Missing Datasource Configuration" -}}
+<h1 class="h2">Missing Datasource Configuration</h1>
+<p class="error lead"><strong>Error: </strong>The datasource configuration <em>{{.name}}</em> was not found.</p>
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

@@ -1,0 +1,83 @@
+---
+title: "Authorization"
+linkTitle: "Authorization"
+group: "Security"
+weight: 20
+description: "The authorization package: policies, MapResolver and OrmResolver, AuthorizationService, IdentityDecorator, middleware, unauthorized handlers, and AuthorizationComponent."
+---
+
+The package `github.com/gocake-dev/gocake/authorization` ports the
+CakePHP 5 Authorization plugin. Policies implement typed Go interfaces
+(`Policy`, `BeforePolicy`, `ScopePolicy`, `RequestPolicy`) and are
+resolved per resource via `MapResolver`, `OrmResolver` or
+`ResolverCollection`.
+
+| CakePHP | gocake |
+|---|---|
+| `AuthorizationService` | `authorization.NewAuthorizationService(resolver)` |
+| `MapResolver`, `OrmResolver`, `ResolverCollection` | `NewMapResolver`, `NewOrmResolver`, `NewResolverCollection` |
+| `IdentityDecorator` | `authorization.Identity` / `NewIdentityDecorator` |
+| `AuthorizationMiddleware` | `authorization.NewAuthorizationMiddleware(provider, cfg...)` |
+| `RequestAuthorizationMiddleware` | `authorization.NewRequestAuthorizationMiddleware(cfg...)` |
+| `AuthorizationComponent` | `authorization.NewComponent(ctrl, cfg...)` |
+| `ExceptionHandler`, `RedirectHandler`, `CakeRedirectHandler` | `ExceptionHandler`, `RedirectHandler`, `CakeRedirectHandler` |
+
+## Writing a policy and wiring middleware
+
+A policy returns an `authorization.Result` carrying the decision and an
+optional reason. `AuthorizationMiddleware` attaches the per-request
+`AuthorizationService`, decorates the authenticated `identity` attribute
+with `Can`/`CanResult`/`ApplyScope`, and verifies authorization was
+checked unless skipped:
+
+```go
+// DocumentPolicy checks whether a user may edit a Document.
+type DocumentPolicy struct{}
+
+// Can allows a user to edit only their own documents.
+func (DocumentPolicy) Can(_ context.Context, user authentication.Identity, action string, resource any, _ ...any) (authorization.Result, error) {
+	doc, ok := resource.(*Document)
+	if !ok {
+		return authorization.NewResult(false, "unexpected resource"), nil
+	}
+	if action == "edit" && user != nil && user.Identifier() == doc.OwnerID {
+		return authorization.NewResult(true), nil
+	}
+	return authorization.NewResult(false, "only the owner may edit"), nil
+}
+
+// NewAuthzMiddleware wires an AuthorizationMiddleware backed by a MapResolver.
+func NewAuthzMiddleware() (*authorization.AuthorizationMiddleware, error) {
+	resolver := authorization.NewMapResolver()
+	if err := resolver.Map(reflect.TypeFor[*Document](), DocumentPolicy{}); err != nil {
+		return nil, err
+	}
+	return authorization.NewAuthorizationMiddleware(authorization.ServiceProviderFunc(func(_ *cakehttp.ServerRequest) (*authorization.AuthorizationService, error) {
+		return authorization.NewAuthorizationService(resolver), nil
+	})), nil
+}
+```
+
+## Combined Web & JSON Unauthorized Handler
+
+`authorization.DefaultUnauthorizedHandler("/login")` handles both browser
+and API requests cleanly: JSON or `/api/` requests receive `401` (unauthenticated)
+or `403` (authenticated forbidden) JSON responses, unauthenticated web
+requests redirect (`302`) to the login URL, and authenticated forbidden web
+requests return a `403` error page:
+
+```go
+// NewDefaultUnauthorizedMiddleware wires AuthorizationMiddleware with
+// DefaultUnauthorizedHandler (401/403 JSON on /api/ or JSON requests,
+// 302 login redirect for unauthenticated web requests, 403 for forbidden web).
+func NewDefaultUnauthorizedMiddleware(resolver authorization.Resolver) *authorization.AuthorizationMiddleware {
+	return authorization.NewAuthorizationMiddleware(
+		authorization.ServiceProviderFunc(func(_ *cakehttp.ServerRequest) (*authorization.AuthorizationService, error) {
+			return authorization.NewAuthorizationService(resolver), nil
+		}),
+		authorization.MiddlewareConfig{
+			UnauthorizedHandler: authorization.DefaultUnauthorizedHandler("/login"),
+		},
+	)
+}
+```

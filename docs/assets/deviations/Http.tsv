@@ -1,0 +1,21 @@
+Http/SessionTest::testInvalidDefaultsNameException	gocake has no named session presets (php, cake, cache, database): SessionConfig.Handler is a Go value, so there is no preset name to reject
+Http/SessionTest::testSessionConfigIniSetting	sets php.ini session directives (use_trans_sid, referer_check) that do not exist in Go; the cookie name is SessionConfig.Cookie, tested by TestSessionConfigDefaults
+Http/SessionTest::testEngineIsNull	PHP falls back to its built-in file handler when no engine is set; gocake always has a handler value, a MemorySessionHandler by default (TestSessionConfigDefaults)
+Http/SessionTest::testBadEngine	engines are looked up by class name in PHP; a Go SessionHandler is passed as a value, so an unknown class name cannot occur
+Http/SessionTest::testUsingAppLibsHandler	resolves a handler class from the app namespace and sets session.save_handler=user; Go passes the handler value in SessionConfig.Handler (TestSessionHandlerInstance)
+Http/SessionTest::testUsingPluginHandler	resolves a handler class from a plugin namespace by name; Go passes the handler value in SessionConfig.Handler (TestSessionHandlerInstance)
+Http/SessionTest::testCheckStartsSessionWithCookiesDisabled	session.use_cookies=0 (ids outside cookies) is a php.ini mode gocake does not offer: the session id travels only in the cookie
+Http/SessionTest::testCheckStartsSessionWithSIDinURL	session.use_trans_sid (the id in the URL) leaks ids through links and logs; gocake reads the id only from the cookie (TestSessionStartsFromCookieOnly)
+Http/SessionTest::testSameSiteDefaultRespectsExistingIniValue	checks that a SameSite already set in php.ini is kept; there is no php.ini in Go, SessionConfig.SameSite is the only setting
+Http/Client/Adapter/CurlTest::testBuildOptionsCurlOptions	tests PHP ext/curl CURLOPT_* array option overrides; Go uses stdlib net/http.Transport instead of libcurl
+Http/Client/Adapter/CurlTest::testBuildOptionsHttp3ProtocolVersion	tests PHP 8.4 libcurl CURL_HTTP_VERSION_3 constant; Go stdlib net/http supports HTTP/1.0, HTTP/1.1, and HTTP/2
+Http/Client/Adapter/StreamTest::testSendWrapperException	tests PHP set_error_handler/restore_error_handler cleanup around fopen() stream wrappers; Go returns errors as values with no global error handler stack
+Http/ClientTest::testAddMockResponseCustomInvalidDecision	Go's MockMatchFunc has a static bool return type so a non-boolean return value is rejected at compile time
+Http/ClientTest::testAddMockResponseInvalidMatch	Go's MockOptions.Match is statically typed as MockMatchFunc so a non-function value is rejected at compile time
+Http/Cookie/CookieCollectionTest::testConstructorWithInvalidCookieObjects	Go's NewCookieCollection(...*Cookie) enforces cookie types at compile time so non-Cookie elements cannot be passed
+Http/Response/AbstractStreamResponseTest::testNonIntegerFlushEveryThrows	Go's StreamOptions.FlushEvery is statically typed as int so non-integer values are rejected at compile time
+Http/ResponseTest::testCompress	tests PHP ob_start('ob_gzhandler') and zlib.output_compression ini handling which do not exist in Go
+Http/ResponseTest::testOutputCompressed	tests PHP ob_list_handlers() and zlib.output_compression ini inspection which do not exist in Go
+Http/ServerRequestTest::testGetParamQueryParamsDeprecation	tests a CakePHP legacy deprecation warning for PHP-style $request->getParam('?') which is not carried forward in Go
+Http/ServerRequestTest::testInvalidStringData	Go's ServerRequestConfig.Post is statically typed as map[string]any so a string body cannot be passed as parsed POST data
+Http/ServerRequestTest::testMagicCallExceptionOnUnknownMethod	tests PHP __call() magic method dispatch throwing BadMethodCallException; Go methods are statically checked at compile time

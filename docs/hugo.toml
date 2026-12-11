@@ -1,0 +1,46 @@
+baseURL = "/"
+title = "gocake"
+locale = "en"
+disableKinds = ["taxonomy", "term", "RSS", "sitemap", "robotsTXT", "404"]
+
+[params]
+  description = "A web framework for Go that ports CakePHP 5."
+  # The left-hand navigation, in this order. A page joins a group with
+  # `group = "<name>"` in its front matter and is ordered by `weight`.
+  groups = [
+    "Getting Started",
+    "Architecture",
+    "The Basics",
+    "Digging Deeper",
+    "Security",
+    "Database",
+    "ORM",
+    "Testing",
+  ]
+
+[outputFormats.SearchIndex]
+  mediaType = "application/json"
+  baseName = "search-index"
+  isPlainText = true
+  notAlternative = true
+
+[outputs]
+  home = ["HTML", "SearchIndex"]
+  page = ["HTML"]
+  section = ["HTML"]
+
+[markup.tableOfContents]
+  startLevel = 2
+  endLevel = 3
+  ordered = false
+
+[markup.highlight]
+  noClasses = false
+  lineNos = false
+
+[markup.goldmark.renderer]
+  unsafe = true
+
+[[module.mounts]]
+  source = "assets"
+  target = "assets"

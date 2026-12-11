@@ -1,0 +1,19 @@
+package {{.Package}}
+
+import (
+{{- range .StdImports}}
+	{{.}}
+{{- end}}
+{{if .Imports}}
+{{- range .Imports}}
+	{{.}}
+{{- end}}
+{{- end}}
+)
+
+{{.Doc}}
+func Test{{.Class}}(t *testing.T) {
+{{- range .Body}}
+	{{.}}
+{{- end}}
+}

@@ -1,0 +1,70 @@
+package {{.Package}}
+
+import (
+	"github.com/gocake-dev/gocake/orm"
+{{- if .Validation}}
+	"github.com/gocake-dev/gocake/validation"
+{{- end}}
+)
+
+// {{.Alias}}Table is the gateway to the {{.Table}} table.
+type {{.Alias}}Table struct {
+	*orm.Table[{{.Entity}}]
+}
+
+{{.ConstructorDoc}}
+func New{{.Alias}}Table() *{{.Alias}}Table {
+	t := &{{.Alias}}Table{Table: orm.NewTable[{{.Entity}}](orm.TableConfig{
+		Alias:        {{printf "%q" .Alias}},
+		Table:        {{printf "%q" .Table}},
+{{- if ne .Connection "default"}}
+		Connection:   {{printf "%q" .Connection}},
+{{- end}}
+		PrimaryKey:   []string{ {{- printf "%q" .PrimaryKey -}} },
+		DisplayField: []string{ {{- printf "%q" .DisplayField -}} },
+	})}
+{{- if .Validation}}
+	t.SetValidator(orm.DefaultValidator, t.validationDefault(validation.NewValidator()))
+{{- end}}
+{{- if .Rules}}
+	t.buildRules(t.Rules())
+{{- end}}
+{{- range .Behaviors}}
+	t.AddBehavior({{printf "%q" .}}, &orm.{{.}}Behavior{})
+{{- end}}
+	return t
+}
+{{- if .Associations}}
+
+// Associate adds the associations of the {{.Table}} table:
+{{- range .Associations}}
+// {{.Kind}} {{.Alias}}{{if ne .Alias .Target}} ({{.Target}}){{end}}
+{{- if .JoinTable}} through {{.JoinTable}}{{end}};
+{{- end}} in that order.
+func (t *{{.Alias}}Table) Associate({{.Params}}) {
+{{- range .Calls}}
+	{{.}}
+{{- end}}
+}
+{{- end}}
+{{- if .Validation}}
+
+// validationDefault is the default validation of the {{.Table}} table:
+// the rules its columns' types, lengths and nullability call for.
+func (t *{{.Alias}}Table) validationDefault(v *validation.Validator) *validation.Validator {
+{{- range .ValidationCalls}}
+	{{.}}
+{{- end}}
+	return v
+}
+{{- end}}
+{{- if .Rules}}
+
+// buildRules adds the {{.Table}} table's application rules: unique
+// values and foreign keys that name an existing row.
+func (t *{{.Alias}}Table) buildRules(rules *orm.RulesChecker[{{.Entity}}]) {
+{{- range .RuleCalls}}
+	{{.}}
+{{- end}}
+}
+{{- end}}

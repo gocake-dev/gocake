@@ -1,0 +1,23 @@
+{{assign "title" .title_for_layout -}}
+<div class="{{.pluralVar}} form">
+<h1>{{if eq .scaffoldAction "add"}}Add{{else}}Edit{{end}} {{.singularHumanName}}</h1>
+{{(form).Create .scaffoldEntity}}
+<fieldset>
+	<legend class="visually-hidden">{{if eq .scaffoldAction "add"}}Add{{else}}Edit{{end}} {{.singularHumanName}}</legend>
+{{- range .scaffoldInputs}}
+	{{.Control (form)}}
+{{- end}}
+</fieldset>
+{{(form).Submit "Submit"}}
+{{(form).End}}
+</div>
+<div class="actions d-flex flex-wrap gap-2">
+{{- if ne .scaffoldAction "add"}}
+	{{(form).PostButton "Delete" .scaffoldRecord.DeleteURL "confirm" (printf "Are you sure you want to delete # %s?" .scaffoldRecord.Key) "form.class" "d-inline" "class" "btn btn-outline-danger"}}
+{{- end}}
+	<a class="btn btn-outline-secondary" href="{{.scaffoldURL}}">List {{.pluralHumanName}}</a>
+{{- range .scaffoldAssociated}}
+	<a class="btn btn-outline-secondary" href="{{.ListURL}}">{{.ListTitle}}</a>
+	<a class="btn btn-outline-secondary" href="{{.NewURL}}">{{.NewTitle}}</a>
+{{- end}}
+</div>

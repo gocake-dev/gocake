@@ -1,0 +1,10 @@
+{{- assign "title" "Database Error" -}}
+<h1 class="h2">Database Error</h1>
+<p class="error lead"><strong>Error: </strong>{{.message}}</p>
+{{- if .query}}
+<p><strong>SQL Query: </strong></p>
+<pre><code>{{.query}}</code></pre>
+{{- end}}
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}

@@ -1,0 +1,14 @@
+{{assign "title" "To do"}}
+<h1>To do</h1>
+<p><a class="btn btn-primary" href="/tasks/add">New task</a></p>
+<ul class="list-group">
+  {{range .tasks}}
+  {{if .Done}}
+  <li class="list-group-item text-body-secondary"><s>{{.Title}}</s></li>
+  {{else}}
+  <li class="list-group-item d-flex justify-content-between align-items-center">{{.Title}} {{(form).PostButton "Done" (printf "/tasks/complete/%d" .ID) "class" "btn btn-sm btn-outline-success"}}</li>
+  {{end}}
+  {{else}}
+  <li class="list-group-item">Nothing to do.</li>
+  {{end}}
+</ul>

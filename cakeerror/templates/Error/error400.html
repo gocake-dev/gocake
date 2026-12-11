@@ -1,0 +1,8 @@
+{{- assign "title" .message -}}
+<h1 class="h2">{{.message}}</h1>
+<p class="error lead"><strong>Error: </strong>
+{{- if eq .code 404}}The requested address <strong>'{{.url}}'</strong> was not found on this server.
+{{- else}}{{.message}}{{end}}</p>
+{{- if .debug}}
+{{element "dev_error_details"}}
+{{- end}}
