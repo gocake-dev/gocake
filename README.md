@@ -1,51 +1,236 @@
+<div align="center">
+
 # GoCake
 
-A full-stack web and JSON API framework for Go modeled on CakePHP 5: generic ORM with associations, validation, and application rules; routing and middleware; HTML templates with Bootstrap 5 helpers and view cells; dynamic multi-tenant HTML + REST JSON scaffolding; authentication and policy-based authorization; migrations; code generation (`bake`); caching; mail; i18n; an HTTP client; and a console CLI.
+**The batteries-included, convention-over-configuration web & JSON API framework for Go.**  
+Modeled on CakePHP 5 — built for minimal boilerplate, type safety, and production multi-tenant apps.
 
-## Highlights
+[![Go Reference](https://pkg.go.dev/badge/github.com/gocake-dev/gocake.svg)](https://pkg.go.dev/github.com/gocake-dev/gocake)
+[![Release](https://img.shields.io/github/v/release/gocake-dev/gocake)](https://github.com/gocake-dev/gocake/releases)
+[![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go)](https://go.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-- **Generic ORM (`orm`)**: typed `*orm.Table[E]` and `*orm.Query[E]` across SQLite, MySQL/MariaDB, and PostgreSQL, with `BelongsTo`, `HasOne`, `HasMany`, `BelongsToMany`, eager `Contain`, `ForUpdate`, `Timestamp`/`CounterCache`/`Tree`/`Translate` behaviors, validation, application rules, and automatic dirty-tracking on direct Go struct mutations.
-- **Multi-Tenant HTML + JSON REST Scaffolding (`scaffold`)**: zero-action CRUD controllers with `ScopeQuery`, `Authorize`, `BeforeMarshal`, `AfterSave`, `AddFields`/`EditFields`, scoped `AssociationOptions` (dropdown + write validation), declarative index `Filters`, and first-class JSON REST mode (`scaffold.NewAPI` or `Accept: application/json` / `.json`).
-- **Batteries-Included Security & Auth (`cakehttp`, `authentication`, `authorization`)**: CSRF protection, security headers, CSP, rate limiting, encrypted cookies, typed `ServerRequest` helpers (`DataString`, `DataInt`, `DataBool`, `DataIntSlice`, `ParamInt`), `NewWebProvider` / `NewBearerProvider` / `NewPrefixRouterProvider`, and policy-based authorization with `DefaultUnauthorizedHandler`.
-- **Schema-Driven Code Generation (`bake`) & Migrations (`migrations`)**: generate models, tables, associations, validation, rules, controllers, templates, migrations, tests, and classes directly from your database schema (`cake bake all` or `go run github.com/gocake-dev/gocake/cmd/bake`).
-- **One-Line App CLI (`command`)**: `command.AddDefaultCommands` wires `version`, `server`, `routes`, `migrations migrate/status/rollback/create`, and all `bake *` commands in a single call.
+<br>
 
-## Installation
+![GoCake Scaffold CRUD Demo](docs/assets/readme/scaffold-crud.gif)
 
-Requires Go 1.26+.
+*Live Playwright recording of [`examples/depot`](examples/depot): sortable/paginated index, BelongsTo & BelongsToMany form controls, flash alerts, view page with related tables, and edit — powered by **0 CRUD actions** and **0 CRUD templates**.*
 
-```bash
-go get github.com/gocake-dev/gocake@latest
+</div>
+
+---
+
+## Full CRUD in ~20 Lines of Go
+
+Embed `*scaffold.Scaffold[E]` in your controller and GoCake builds index, view, add, edit, and delete pages at request time from your table schema — complete with Bootstrap 5 markup, sorting, pagination, CSRF protection, validation errors, `BelongsTo` selects, `BelongsToMany` multi-selects, and `Related` child tables.
+
+### 1. Define your entity (`model/product_entity.go`)
+
+```go
+type Product struct {
+	orm.Entity
+	ID             int             `json:"id"`
+	SupplierID     int             `json:"supplier_id"`
+	Name           string          `json:"name"`
+	Price          string          `json:"price"`
+	Created        time.Time       `json:"created"`
+	Modified       time.Time       `json:"modified"`
+	Supplier       *Supplier       `json:"supplier,omitempty"`
+	ProductDetail  *ProductDetail  `json:"product_detail,omitempty"`
+	Categories     []Category      `json:"categories,omitzero"`
+	StockMovements []StockMovement `json:"stock_movements,omitzero"`
+}
 ```
 
-Run the standalone code generator against any SQLite, MySQL, or PostgreSQL database:
+### 2. Embed `*scaffold.Scaffold[E]` (`controller/products_controller.go`)
+
+```go
+type ProductsController struct {
+	controller.BaseController
+	*scaffold.Scaffold[model.Product]
+}
+
+func NewProductsController(products *model.ProductsTable) *ProductsController {
+	s := scaffold.New(products.Table)
+	s.Prefixes = map[string]string{"Suppliers": "Admin"}
+	return &ProductsController{Scaffold: s}
+}
+```
+
+That's it — **no `Index`, `View`, `Add`, `Edit`, or `Delete` methods and no HTML templates needed**. Any action method or template you later define overrides the scaffold automatically, one page at a time.
+
+---
+
+## Visual Tour
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Index — Sortable, Paginated &amp; Linked</strong><br>
+      <a href="docs/assets/readme/scaffold-index.png"><img src="docs/assets/readme/scaffold-index.png" alt="GoCake Scaffold Index"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Add / Edit Form — Schema Validation &amp; Associations</strong><br>
+      <a href="docs/assets/readme/scaffold-form.png"><img src="docs/assets/readme/scaffold-form.png" alt="GoCake Scaffold Form"></a>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <strong>View — BelongsTo Links + HasOne, HasMany &amp; BelongsToMany Related Tables</strong><br>
+      <a href="docs/assets/readme/scaffold-view.png"><img src="docs/assets/readme/scaffold-view.png" alt="GoCake Scaffold View" width="82%"></a>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Production-Ready: Multi-Tenant HTML + JSON REST API
+
+Scaffolding in GoCake isn't just for toy demos. Configure tenant scoping, authorization, server-owned fields, scoped dropdowns (with write validation so cross-tenant IDs cannot be submitted), index filters, callbacks, and full JSON REST API mode on the same `Scaffold[E]`:
+
+```go
+func NewTicketsController(tables *model.Tables, mailer *TicketMailer) *TicketsController {
+	s := scaffold.NewAPI(tables.Tickets.Table) // or scaffold.New(...) for HTML + auto JSON on Accept: application/json
+	s.AddFields = []string{"subject", "priority", "tags"}
+	s.EditFields = []string{"subject", "status", "priority", "assignee_id", "tags"}
+
+	s.ScopeQuery = func(ctx context.Context, ctrl controller.Controller, q *orm.Query[model.Ticket]) (*orm.Query[model.Ticket], error) {
+		u := ctrl.(*TicketsController).CurrentUser()
+		return q.Where(map[string]any{"Tickets.organization_id": u.OrganizationID}), nil
+	}
+	s.Authorize = func(ctx context.Context, ctrl controller.Controller, action string, t *model.Ticket) error {
+		return ctrl.(*TicketsController).Authz.Authorize(ctx, t, action)
+	}
+	s.BeforeMarshal = func(_ context.Context, ctrl controller.Controller, action string, data map[string]any) error {
+		if action == "add" {
+			u := ctrl.(*TicketsController).CurrentUser()
+			data["organization_id"] = u.OrganizationID
+			data["requester_id"] = u.ID
+			data["status"] = "open"
+		}
+		return nil
+	}
+	s.AssociationOptions = func(ctx context.Context, ctrl controller.Controller, assoc string) ([]view.Option, error) {
+		u := ctrl.(*TicketsController).CurrentUser()
+		if assoc == "Tags" {
+			list, err := tables.Tags.Find().Where(map[string]any{"Tags.organization_id": u.OrganizationID}).List(ctx, orm.ListOptions{})
+			return scaffold.OptionsFromList(list), err
+		}
+		return nil, nil
+	}
+	s.Filters = []scaffold.Filter{
+		{Field: "status", Options: []view.Option{{Value: "open", Text: "Open"}, {Value: "closed", Text: "Closed"}}},
+		{Field: "subject", Mode: scaffold.FilterSearch, Param: "q"},
+	}
+	s.AfterSave = func(ctx context.Context, _ controller.Controller, action string, t *model.Ticket) error {
+		if action == "add" {
+			return mailer.SendTicketCreated(ctx, t)
+		}
+		return nil
+	}
+	return &TicketsController{Scaffold: s}
+}
+```
+
+With `scaffold.NewAPI(table)` (or `Accept: application/json` / `.json`), you automatically get:
+- `GET /` → `200` `{"tickets": [...], "paging": {...}}`
+- `GET /{id}` → `200` `{"ticket": {...}}` (or `404` JSON)
+- `POST /` → `201` `{"ticket": {...}}` or `422` `{"errors": {...}}` (respecting `json:"-"` hidden fields)
+- `PUT` / `PATCH /{id}` → `200` or `422` JSON
+- `DELETE /{id}` → `200` `{"deleted": true}` or `409` JSON on FK/rule conflict
+
+---
+
+## Minimal App Plumbing: Auth, Authz, ORM & CLI
+
+### Split Web Session + API Bearer Auth in 4 Lines
+
+```go
+authProvider := authentication.NewPrefixRouterProvider(map[string]authentication.ServiceProvider{
+	"/api/": authentication.NewBearerProvider(tables.Users.Table, authentication.BearerAuthConfig{TokenField: "api_token"}),
+	"/":     authentication.NewWebProvider(tables.Users.Table, authentication.WebAuthConfig{LoginURL: "/login"}),
+})
+
+// 401/403 JSON on /api/ or JSON requests, 302 login redirect for unauthenticated web, 403 for forbidden web
+unauthorized := authorization.DefaultUnauthorizedHandler("/login")
+```
+
+### Generic ORM with Automatic Dirty Detection
+
+```go
+tier, err := tables.Tiers.Find().Where(map[string]any{"Tiers.id": id}).ForUpdate().First(txCtx)
+if err != nil {
+	return err
+}
+tier.ReservedCount += qty // tracked automatically against the hydrated snapshot — no manual SetDirty needed
+_, err = tables.Tiers.Save(txCtx, tier)
+```
+
+### One-Line CLI Setup & Schema-Driven Code Generation (`bake`)
+
+```go
+func (a *Application) Console(c *console.CommandCollection) *console.CommandCollection {
+	return command.AddDefaultCommands(c, a, a.routes, appmigrations.Source())
+}
+```
+
+Or run the standalone `bake` generator directly against any SQLite, MySQL, or PostgreSQL database to generate models, tables, associations, validation, application rules, controllers, Bootstrap 5 templates, and tests:
 
 ```bash
 go run github.com/gocake-dev/gocake/cmd/bake --dsn sqlite:///tmp/app.sqlite all --everything
 ```
 
-## Repository Layout
+---
+
+## Install & Try an Example in 10 Seconds
+
+Requires **Go 1.26+**.
+
+```bash
+go get github.com/gocake-dev/gocake@latest
+```
+
+Run the live Depot app shown in the GIF above:
+
+```bash
+git clone https://github.com/gocake-dev/gocake.git
+cd gocake/examples/depot
+go run ./cmd/cake migrations migrate
+go run ./cmd/cake server
+# Open http://localhost:8765/products
+```
+
+---
+
+## Batteries Included
+
+| Layer | Packages | What You Get |
+|---|---|---|
+| **ORM & Database** | `orm`, `database`, `datasource`, `datasource/paging` | Generic `*orm.Table[E]` & `*orm.Query[E]`, SQLite/MySQL/PostgreSQL, `BelongsTo`/`HasOne`/`HasMany`/`BelongsToMany`, `Contain`, `ForUpdate`, `Timestamp`/`CounterCache`/`Tree`/`Translate` behaviors, validation, application rules, auto dirty-tracking |
+| **Web & REST API** | `cakehttp`, `routing`, `controller`, `scaffold`, `view` | Middleware pipeline, typed request helpers (`DataString`, `DataInt`, `DataBool`, `DataIntSlice`, `ParamInt`), dashed/prefix/REST `Resources` routing, multi-tenant HTML + JSON scaffolding, Bootstrap 5 `Form`/`Paginator`/`Flash`/`Html` helpers & view cells |
+| **Security & Access** | `authentication`, `authorization`, `cakehttp/ratelimit` | `PrimaryKeySession`, `Form`, `Bearer`/`Token`, `JWT`, `Cookie` authenticators, `NewWebProvider`/`NewBearerProvider`/`NewPrefixRouterProvider`, typed policies & scopes, `DefaultUnauthorizedHandler`, CSRF, CSP, security headers, encrypted cookies, rate limiting |
+| **CLI, Migrations & Bake** | `console`, `command`, `migrations`, `bake`, `cmd/bake` | `command.AddDefaultCommands`, versioned SQL migrations & rollbacks, schema-driven `bake model`/`controller`/`template`/`all`/`migration`/`test` generators |
+| **Infrastructure** | `cache`, `mailer`, `i18n`, `event`, `collection`, `form`, `cakelog`, `cakeerror`, `cakehttp/client`, `network`, `testsuite` | Memory/File/Redis/Memcached caching, HTML+text mailers, gettext i18n, event bus, functional collections, modelless forms, structured logging, error pages, HTTP client, TCP/TLS sockets, fixtures & test helpers |
+
+---
+
+## Examples & Documentation
 
 | Path | Description |
 |---|---|
-| `<package>/` | Framework packages (`orm`, `database`, `datasource`, `cakehttp`, `routing`, `controller`, `scaffold`, `view`, `authentication`, `authorization`, `validation`, `migrations`, `bake`, `command`, `console`, `cache`, `mailer`, `i18n`, `event`, `collection`, `form`, `core`, `cakelog`, `cakeerror`, `network`, `testsuite`, `utility`) |
-| `cmd/bake/` | Standalone `bake` CLI |
-| `examples/quickstart/` | Minimal single-package task list application |
-| `examples/blog/` | Full CMS tutorial application (authentication, tags, rate limiting, migrations) |
-| `examples/depot/` | Inventory app using dynamic scaffolding, prefixes, JSON API, and console commands |
-| `docs/` | Documentation site (Hugo) and compiled, tested code samples (`docs/samples/`) |
-| `acceptance/` | Black-box end-to-end tests for the example applications |
+| [`examples/quickstart`](examples/quickstart) | Minimal single-package task list with migrations, validation, flash, and CSRF |
+| [`examples/blog`](examples/blog) | Full CMS tutorial app with authentication, tags, rate limiting, and migrations |
+| [`examples/depot`](examples/depot) | Inventory app with dynamic scaffolding, `Admin` prefix, JSON API, and CLI commands |
+| [`docs/`](docs) | Full Hugo documentation site with 299 compiled, tested Go samples (`docs/samples/`) |
+| [`acceptance/`](acceptance) | End-to-end black-box acceptance suites for the example applications |
 
-## Development & Testing
+### Running Tests & Docs Locally
 
 ```bash
-# Build everything
 go build ./...
-
-# Run unit tests (SQLite runs out of the box)
 go test ./...
 
-# Run documentation checks and build the Hugo site
+# Verify documentation samples, package coverage, and build the Hugo site
 go -C scripts/docscheck build -o ../../.cache/docscheck .
 ./.cache/docscheck samples
 ./.cache/docscheck packages
