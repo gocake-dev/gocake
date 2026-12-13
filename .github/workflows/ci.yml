@@ -44,6 +44,7 @@ jobs:
         uses: golangci/golangci-lint-action@v7
         with:
           version: v2.16.0
+          skip-cache: true
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

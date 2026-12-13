@@ -85,7 +85,7 @@ func (t *SQLSessionTable) joinSQL(parts ...string) string {
 // FindSession reads the data column for id.
 func (t *SQLSessionTable) FindSession(ctx context.Context, id string) ([]byte, bool, error) {
 	q := t.joinSQL("SELECT data FROM ", t.table, " WHERE ", t.primaryKey, " = ", t.ph(1))
-	row := t.db.QueryRowContext(ctx, q, id)
+	row := t.db.QueryRowContext(ctx, q, id) //nolint:gosec // table and primaryKey are caller-configured identifiers; id is parameterized
 	var raw any
 	if err := row.Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
