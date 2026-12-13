@@ -71,8 +71,8 @@ func (m *SessionCsrfProtectionMiddleware) shouldSkip(req *ServerRequest) bool {
 }
 
 // Process ensures a CSRF token exists in the session, attaches a freshly
-// salted token as the request's "csrfToken" attribute, and validates mutating
-// requests against the session token.
+// salted token under the configured Key attribute (default "csrfToken"), and
+// validates mutating requests against the session token.
 func (m *SessionCsrfProtectionMiddleware) Process(req *ServerRequest, next Handler) (*Response, error) {
 	method := req.Method()
 	hasData := method == http.MethodPut ||
@@ -98,7 +98,7 @@ func (m *SessionCsrfProtectionMiddleware) Process(req *ServerRequest, next Handl
 		token = m.CreateToken()
 		session.Write(m.key, token)
 	}
-	req = req.WithAttribute("csrfToken", m.SaltToken(token))
+	req = req.WithAttribute(m.key, m.SaltToken(token))
 
 	if method == http.MethodGet {
 		return next.Handle(req)

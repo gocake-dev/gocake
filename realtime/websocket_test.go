@@ -1046,6 +1046,69 @@ func (c *wsEchoController) Stream() (*cakehttp.Response, error) {
 	return c.Response(), nil
 }
 
+func TestServeWebSocketWithResponseEmitter(t *testing.T) {
+	hub := realtime.NewHub()
+	t.Cleanup(func() { _ = hub.Close() })
+
+	// 1. ResponseEmitter.Emit (nil *http.Request) returns ErrNilRequest cleanly without panicking.
+	rawReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/ws", nil)
+	resp, err := hub.ServeWebSocketHandler(cakehttp.NewServerRequest(rawReq), realtime.WebSocketOptions{
+		InsecureSkipOriginVerify: true,
+		PingInterval:             -1,
+	}, func(_ context.Context, _ *realtime.Conn) error {
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("ServeWebSocketHandler: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	if err := cakehttp.NewResponseEmitter().Emit(resp, rec); !errors.Is(err, realtime.ErrNilRequest) {
+		t.Fatalf("Emit with nil *http.Request = %v, want ErrNilRequest", err)
+	}
+
+	// 2. ResponseEmitter.EmitRequest passes *http.Request and upgrades WebSocket cleanly.
+	emitter := cakehttp.NewResponseEmitter()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sreq := cakehttp.NewServerRequest(r)
+		wsResp, err := hub.ServeWebSocketHandler(sreq, realtime.WebSocketOptions{
+			InsecureSkipOriginVerify: true,
+			PingInterval:             -1,
+		}, func(ctx context.Context, conn *realtime.Conn) error {
+			var msg map[string]string
+			if err := conn.ReadJSON(ctx, &msg); err != nil {
+				return err
+			}
+			return conn.WriteJSON(ctx, map[string]string{"echo": msg["ping"]})
+		})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		_ = emitter.EmitRequest(wsResp, w, r)
+	}))
+	defer ts.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws"
+	ws, _, err := websocket.Dial(ctx, wsURL, nil)
+	if err != nil {
+		t.Fatalf("websocket.Dial via EmitRequest: %v", err)
+	}
+	defer func() { _ = ws.Close(websocket.StatusNormalClosure, "") }()
+
+	if err := wsjson.Write(ctx, ws, map[string]string{"ping": "pong"}); err != nil {
+		t.Fatalf("wsjson.Write: %v", err)
+	}
+	var out map[string]string
+	if err := wsjson.Read(ctx, ws, &out); err != nil {
+		t.Fatalf("wsjson.Read: %v", err)
+	}
+	if out["echo"] != "pong" {
+		t.Fatalf("got %+v, want echo=pong", out)
+	}
+}
+
 type lockedWriter struct {
 	w  io.Writer
 	mu *sync.Mutex

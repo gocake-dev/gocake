@@ -42,7 +42,25 @@ func NewResponseEmitter(maxBufferLength ...int) *ResponseEmitter {
 }
 
 // Emit writes resp to an http.ResponseWriter.
+// Call EmitRequest when an *http.Request is available so connection upgrades
+// (such as WebSockets) receive the handshake request and context.
 func (e *ResponseEmitter) Emit(resp *Response, w http.ResponseWriter) error {
+	return e.emit(context.Background(), resp, w, nil)
+}
+
+// EmitRequest writes resp to w, forwarding r and r.Context() to streaming and
+// connection upgrade handoffs when r is non-nil.
+func (e *ResponseEmitter) EmitRequest(resp *Response, w http.ResponseWriter, r *http.Request) error {
+	if r == nil {
+		return e.Emit(resp, w) //nolint:contextcheck // r is nil so no request context exists; Emit falls back to context.Background()
+	}
+	return e.emit(r.Context(), resp, w, r)
+}
+
+func (e *ResponseEmitter) emit(ctx context.Context, resp *Response, w http.ResponseWriter, r *http.Request) error {
+	if resp == nil {
+		return ErrNoResponse
+	}
 	h := w.Header()
 	for k, vals := range resp.Header() {
 		if strings.EqualFold(k, "Set-Cookie") {
@@ -63,14 +81,14 @@ func (e *ResponseEmitter) Emit(resp *Response, w http.ResponseWriter) error {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	}
 	if upgradeFn := resp.Upgrade(); upgradeFn != nil {
-		err := upgradeFn(context.Background(), w, nil)
+		err := upgradeFn(ctx, w, r)
 		_ = resp.Close()
 		return err
 	}
 	w.WriteHeader(resp.StatusCode())
 	if streamFn := resp.StreamHandler(); streamFn != nil {
 		_ = http.NewResponseController(w).Flush()
-		err := streamFn(context.Background(), w)
+		err := streamFn(ctx, w)
 		_ = resp.Close()
 		return err
 	}

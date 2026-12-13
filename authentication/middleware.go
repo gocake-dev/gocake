@@ -107,9 +107,13 @@ func (m *Middleware) Process(req *cakehttp.ServerRequest, next cakehttp.Handler)
 	if err != nil {
 		var authReq *AuthenticationRequiredError
 		if errors.As(err, &authReq) {
-			return challengeResponse(authReq), nil
+			resp := challengeResponse(authReq)
+			if cerr := clearOAuth2StateCookies(service, req, resp); cerr != nil {
+				return nil, cerr
+			}
+			return resp, nil
 		}
-		return nil, err
+		return nil, wrapWithOAuth2CookieClearing(service, req, err)
 	}
 	var identity any
 	if id := service.Identity(); id != nil {
@@ -137,7 +141,7 @@ func (m *Middleware) Process(req *cakehttp.ServerRequest, next cakehttp.Handler)
 				return redir, nil
 			}
 		}
-		return nil, err
+		return nil, wrapWithOAuth2CookieClearing(service, req, err)
 	}
 	if resp != nil {
 		if cerr := clearOAuth2StateCookies(service, req, resp); cerr != nil {
@@ -168,6 +172,53 @@ func clearOAuth2StateCookies(service *Service, req *cakehttp.ServerRequest, resp
 		}
 	}
 	return nil
+}
+
+type oauth2CookieClearingError struct {
+	cause   error
+	httpErr *cakehttp.HTTPError
+}
+
+func (e *oauth2CookieClearingError) Error() string { return e.cause.Error() }
+
+func (e *oauth2CookieClearingError) Unwrap() []error { return []error{e.httpErr, e.cause} }
+
+func wrapWithOAuth2CookieClearing(service *Service, req *cakehttp.ServerRequest, err error) error {
+	if err == nil {
+		return nil
+	}
+	scratch := cakehttp.NewResponse()
+	if cerr := clearOAuth2StateCookies(service, req, scratch); cerr != nil {
+		return errors.Join(err, cerr)
+	}
+	cookies := scratch.Cookies()
+	if len(cookies) == 0 {
+		return err
+	}
+
+	status := cakehttp.ErrorStatus(err)
+	var msg string
+	var headers http.Header
+	if existing, ok := errors.AsType[*cakehttp.HTTPError](err); ok && existing.Code == status {
+		msg = existing.Message
+		if existing.Headers != nil {
+			headers = existing.Headers.Clone()
+		}
+	}
+	if headers == nil {
+		headers = make(http.Header, len(cookies))
+	}
+	for _, c := range cookies {
+		headers.Add("Set-Cookie", c.String())
+	}
+	return &oauth2CookieClearingError{
+		cause: err,
+		httpErr: &cakehttp.HTTPError{
+			Code:    status,
+			Message: msg,
+			Headers: headers,
+		},
+	}
 }
 
 func (m *Middleware) resolveContainer() *core.Container {

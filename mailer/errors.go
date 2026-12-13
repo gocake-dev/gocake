@@ -25,6 +25,10 @@ const (
 	EventBeforeSend = "Mailer.beforeSend"
 	// EventAfterSend is dispatched by Mailer.Deliver after the transport sends the message.
 	EventAfterSend = "Mailer.afterSend"
+
+	// DefaultMaxSerializedAttachmentBytes is the default per-attachment raw byte
+	// cap (10 MiB) enforced when Message.MarshalJSON embeds attachments.
+	DefaultMaxSerializedAttachmentBytes int64 = 10 * 1024 * 1024
 )
 
 // Sentinel errors returned by package mailer.
@@ -59,6 +63,10 @@ var (
 
 	// ErrHTTPTransport is wrapped by HTTPTransportError.
 	ErrHTTPTransport = errors.New("mailer: http transport error")
+
+	// ErrAttachmentTooLarge is returned when an attachment exceeds the
+	// configured serialization size limit.
+	ErrAttachmentTooLarge = errors.New("mailer: attachment exceeds maximum size")
 )
 
 // HTTPTransportError represents a non-2xx HTTP response returned by an HTTP

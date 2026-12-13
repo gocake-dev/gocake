@@ -113,6 +113,15 @@ func TestCheckSecuritySaltInvariant(t *testing.T) {
 		"test-salt-value-for-development-only",
 		"example-salt-value-do-not-use-here",
 		"replace-with-at-least-32-random-bytes",
+		"my-app-secret-salt-for-production-use",
+		"prod-salt-for-my-application-server",
+		"my-custom-app-key-for-production-use",
+		"my-app-token-xyzzy-123456-production",
+		"0000000000000000000000000000abcd",
+		"11111111222222223333333344444444",
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaa1234",
+		"aaaaabbbbbcccccdddddeeeeefffffgg",
+		"abc12345abc12345abc12345abc12345",
 		strings.Repeat("a", 32),
 		strings.Repeat("ab", 16),
 		"0123456789abcdef0123456789abcdef",
@@ -132,6 +141,23 @@ func TestCheckSecuritySaltInvariant(t *testing.T) {
 		}
 		if report.OK(false) {
 			t.Errorf("SECURITY_SALT=%q: report.OK(false) = true, want false", bad)
+		}
+	}
+
+	goodSalts := []string{
+		testValidSalt,
+		"9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+		"K7mP9xQ2vL4nR8wZ1cF5hJ3tY6bN0dM4",
+		"mQ8+vL2nK9xR4wZ7cF1hJ5tY3bN6dM0pA8sW2eQ4rT6=",
+		"550e8400-e29b-41d4-a716-446655440000",
+	}
+	for _, good := range goodSalts {
+		env := validProdEnv()
+		env["SECURITY_SALT"] = good
+		report := deploy.Check(context.Background(), validCheckOptions(env))
+		item, ok := report.Find("security_salt")
+		if !ok || item.Status != deploy.StatusPass {
+			t.Errorf("SECURITY_SALT=%q: got %+v, want pass", good, item)
 		}
 	}
 }

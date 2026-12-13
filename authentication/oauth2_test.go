@@ -1203,6 +1203,259 @@ func TestOAuth2ServiceAndMiddlewareEndToEndAllDBs(t *testing.T) {
 	})
 }
 
+func TestGitHubPrioritizesVerifiedEmailOverUnverifiedPrimary(t *testing.T) {
+	t.Run("prefers_verified_secondary_non_noreply_over_unverified_primary", func(t *testing.T) {
+		mock := newMockOAuth2Server(t)
+		mock.userInfoBody = `{"id":101,"login":"octocat","email":"unverified-primary@example.com"}`
+		mock.emailsBody = `[
+			{"email":"unverified-primary@example.com","primary":true,"verified":false},
+			{"email":"101+octocat@users.noreply.github.com","primary":false,"verified":true},
+			{"email":"verified-secondary@example.com","primary":false,"verified":true}
+		]`
+		p := authentication.GitHubOAuth2Provider("gh-id", "gh-sec", "http://127.0.0.1/cb")
+		p.AuthURL, p.TokenURL, p.UserInfoURL = mock.srv.URL+"/authorize", mock.srv.URL+"/token", mock.srv.URL+"/userinfo"
+		p.EmailsURL = mock.srv.URL + "/user/emails"
+
+		prof := runMockOAuth2Flow(t, mock, p)
+		if prof.Email != "verified-secondary@example.com" || !prof.EmailVerified {
+			t.Fatalf("got email=%q verified=%v, want verified-secondary@example.com verified=true", prof.Email, prof.EmailVerified)
+		}
+	})
+
+	t.Run("prefers_verified_noreply_over_unverified_primary", func(t *testing.T) {
+		mock := newMockOAuth2Server(t)
+		mock.userInfoBody = `{"id":102,"login":"octo2","email":"unverified-primary@example.com"}`
+		mock.emailsBody = `[
+			{"email":"unverified-primary@example.com","primary":true,"verified":false},
+			{"email":"102+octo2@users.noreply.github.com","primary":false,"verified":true}
+		]`
+		p := authentication.GitHubOAuth2Provider("gh-id", "gh-sec", "http://127.0.0.1/cb")
+		p.AuthURL, p.TokenURL, p.UserInfoURL = mock.srv.URL+"/authorize", mock.srv.URL+"/token", mock.srv.URL+"/userinfo"
+		p.EmailsURL = mock.srv.URL + "/user/emails"
+
+		prof := runMockOAuth2Flow(t, mock, p)
+		if prof.Email != "102+octo2@users.noreply.github.com" || !prof.EmailVerified {
+			t.Fatalf("got email=%q verified=%v, want verified noreply email", prof.Email, prof.EmailVerified)
+		}
+	})
+}
+
+type sharedMemoryStateStore struct {
+	mu   sync.Mutex
+	used map[string]bool
+}
+
+func (s *sharedMemoryStateStore) Consume(_ context.Context, state string, _ time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used[state] {
+		return false, nil
+	}
+	s.used[state] = true
+	return true, nil
+}
+
+func TestOAuth2CustomStateStorePreventsCrossInstanceReplay(t *testing.T) {
+	mock := newMockOAuth2Server(t)
+	mock.userInfoBody = `{"sub":"u-1","email":"u1@example.com","email_verified":true}`
+	p := authentication.GoogleOAuth2Provider("cid", "csec", "http://127.0.0.1/cb")
+	p.AuthURL, p.TokenURL, p.UserInfoURL = mock.srv.URL+"/authorize", mock.srv.URL+"/token", mock.srv.URL+"/userinfo"
+
+	shared := &sharedMemoryStateStore{used: map[string]bool{}}
+	c1, err := authentication.NewOAuth2Client(authentication.OAuth2ClientConfig{
+		Providers:     []authentication.OAuth2Provider{p},
+		SigningSecret: oauthTestSecret,
+		StateStore:    shared,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := authentication.NewOAuth2Client(authentication.OAuth2ClientConfig{
+		Providers:     []authentication.OAuth2Provider{p},
+		SigningSecret: oauthTestSecret,
+		StateStore:    shared,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wStart := cakehttp.NewResponse()
+	authURL, err := c1.BeginAuth(cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "http://127.0.0.1/auth", nil)), wStart, "google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ck := cookieHeaderFromResponse(wStart, authentication.DefaultOAuth2StateCookieName)
+	cbURL := mock.approveAuthURL(t, authURL)
+
+	req1 := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, cbURL, nil)).WithCookies(map[string]string{ck.Name: ck.Value})
+	if _, err := c1.HandleCallback(context.Background(), req1, cakehttp.NewResponse(), "google"); err != nil {
+		t.Fatalf("first callback failed: %v", err)
+	}
+
+	req2 := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, cbURL, nil)).WithCookies(map[string]string{ck.Name: ck.Value})
+	if _, err := c2.HandleCallback(context.Background(), req2, cakehttp.NewResponse(), "google"); !errors.Is(err, authentication.ErrOAuth2StateReused) {
+		t.Fatalf("cross-instance replay = %v, want ErrOAuth2StateReused", err)
+	}
+}
+
+type oauthMiddlewareTestApp struct {
+	mw   *authentication.Middleware
+	next cakehttp.Handler
+}
+
+func (a oauthMiddlewareTestApp) Middleware(q *cakehttp.MiddlewareQueue) *cakehttp.MiddlewareQueue {
+	return q.Add(a.mw)
+}
+
+func (a oauthMiddlewareTestApp) Handle(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
+	return a.next.Handle(req)
+}
+
+func assertClearsOAuth2StateCookie(t *testing.T, setCookieHeaders []string) {
+	t.Helper()
+	for _, raw := range setCookieHeaders {
+		parsed, err := http.ParseSetCookie(raw)
+		if err != nil {
+			continue
+		}
+		if parsed.Name == authentication.DefaultOAuth2StateCookieName {
+			if parsed.MaxAge >= 0 && parsed.Value != "" {
+				t.Fatalf("expected state cookie cleared, got %q", raw)
+			}
+			if parsed.MaxAge < 0 && parsed.Value == "" {
+				return
+			}
+		}
+	}
+	t.Fatalf("missing clearing Set-Cookie for %s in %v", authentication.DefaultOAuth2StateCookieName, setCookieHeaders)
+}
+
+func TestOAuth2MiddlewareClearsStateCookieOnErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		setupCase func(t *testing.T, mock *mockOAuth2Server, cbURL string) string
+		wantErr   func(error) bool
+	}{
+		{
+			name: "provider_access_denied",
+			setupCase: func(t *testing.T, _ *mockOAuth2Server, cbURL string) string {
+				t.Helper()
+				u, _ := url.Parse(cbURL)
+				q := url.Values{}
+				q.Set("state", u.Query().Get("state"))
+				q.Set("error", "access_denied")
+				q.Set("error_description", "User denied")
+				u.RawQuery = q.Encode()
+				return u.String()
+			},
+			wantErr: func(err error) bool {
+				var oe *authentication.OAuth2Error
+				return errors.As(err, &oe) && oe.Code == "access_denied"
+			},
+		},
+		{
+			name: "token_exchange_failure",
+			setupCase: func(_ *testing.T, mock *mockOAuth2Server, cbURL string) string {
+				mock.mu.Lock()
+				mock.rejectPKCE = true
+				mock.mu.Unlock()
+				return cbURL
+			},
+			wantErr: func(err error) bool {
+				return errors.Is(err, authentication.ErrOAuth2TokenExchange)
+			},
+		},
+		{
+			name: "unverified_email_collision",
+			setupCase: func(_ *testing.T, mock *mockOAuth2Server, cbURL string) string {
+				mock.mu.Lock()
+				mock.userInfoBody = `{"sub":"evil-1","email":"victim@example.com","email_verified":false}`
+				mock.mu.Unlock()
+				return cbURL
+			},
+			wantErr: func(err error) bool {
+				return errors.Is(err, authentication.ErrUnverifiedEmailCollision)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := newMockOAuth2Server(t)
+			p := authentication.GoogleOAuth2Provider("cid", "csec", "http://127.0.0.1/auth/google/callback")
+			p.AuthURL = mock.srv.URL + "/authorize"
+			p.TokenURL = mock.srv.URL + "/token"
+			p.UserInfoURL = mock.srv.URL + "/userinfo"
+
+			client, err := authentication.NewOAuth2Client(authentication.OAuth2ClientConfig{
+				Providers:     []authentication.OAuth2Provider{p},
+				SigningSecret: oauthTestSecret,
+				Linker: authentication.AccountLinkerFunc(func(_ context.Context, prof *authentication.OAuth2Profile) (any, error) {
+					if !prof.EmailVerified {
+						return nil, authentication.ErrUnverifiedEmailCollision
+					}
+					return map[string]any{"id": 1}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			mw := authentication.NewMiddleware(func(_ *cakehttp.ServerRequest) *authentication.Service {
+				svc := authentication.NewService(authentication.ServiceConfig{})
+				svc.AddAuthenticator(authentication.NewOAuth2Authenticator(client, authentication.OAuth2AuthenticatorConfig{
+					Provider:    "google",
+					CallbackURL: []string{"/auth/google/callback"},
+				}))
+				return svc
+			})
+
+			wStart := cakehttp.NewResponse()
+			authURL, err := client.BeginAuth(cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "http://127.0.0.1/auth/google", nil)), wStart, "google")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ck := cookieHeaderFromResponse(wStart, authentication.DefaultOAuth2StateCookieName)
+			cbURL := tc.setupCase(t, mock, mock.approveAuthURL(t, authURL))
+
+			// 1. Direct Middleware.Process attaches Set-Cookie clearing header onto the returned HTTPError.
+			cbReq := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, cbURL, nil)).
+				WithCookies(map[string]string{ck.Name: ck.Value})
+			resp, err := mw.Process(cbReq, cakehttp.HandlerFunc(func(*cakehttp.ServerRequest) (*cakehttp.Response, error) {
+				t.Fatal("next handler should not run on OAuth2 error")
+				return nil, nil
+			}))
+			if resp != nil || err == nil || !tc.wantErr(err) {
+				t.Fatalf("Middleware.Process = (%v, %v), did not match expected error", resp, err)
+			}
+			_, _, pubHdr := cakehttp.PublicError(err)
+			assertClearsOAuth2StateCookie(t, pubHdr.Values("Set-Cookie"))
+
+			// 2. End-to-end through cakehttp.Server.ServeHTTP sends Set-Cookie header in HTTP response.
+			wStart2 := cakehttp.NewResponse()
+			authURL2, err := client.BeginAuth(cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "http://127.0.0.1/auth/google", nil)), wStart2, "google")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ck2 := cookieHeaderFromResponse(wStart2, authentication.DefaultOAuth2StateCookieName)
+			cbURL2 := tc.setupCase(t, mock, mock.approveAuthURL(t, authURL2))
+
+			srv := cakehttp.NewServer(oauthMiddlewareTestApp{
+				mw: mw,
+				next: cakehttp.HandlerFunc(func(*cakehttp.ServerRequest) (*cakehttp.Response, error) {
+					return cakehttp.NewResponse().SetBody("ok"), nil
+				}),
+			}, cakehttp.ServerConfig{}, nil)
+
+			httpReq := httptest.NewRequest(http.MethodGet, cbURL2, nil)
+			httpReq.AddCookie(ck2)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, httpReq)
+			httpRes := rec.Result()
+			defer func() { _ = httpRes.Body.Close() }()
+			assertClearsOAuth2StateCookie(t, httpRes.Header.Values("Set-Cookie"))
+		})
+	}
+}
+
 func TestOAuth2ServiceDirectPersistIdentityRenewsSession(t *testing.T) {
 	mock := newMockOAuth2Server(t)
 	mock.userInfoBody = `{"sub":"u-42","email":"u42@example.com","email_verified":true,"name":"User 42"}`

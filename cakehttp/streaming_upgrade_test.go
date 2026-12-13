@@ -815,6 +815,40 @@ func TestResponseEmitterDeadlineAndHandoffs(t *testing.T) {
 	if len(upSpy.deadlines) != 1 || !upSpy.deadlines[0].IsZero() || upCloser.closed.Load() != 1 || len(upSpy.header.Values("Set-Cookie")) != 1 {
 		t.Fatalf("upgrade emit cleanup failed: deadlines=%v closed=%d cookies=%v", upSpy.deadlines, upCloser.closed.Load(), upSpy.header.Values("Set-Cookie"))
 	}
+
+	// 5. EmitRequest passes non-nil *http.Request and r.Context() to UpgradeFunc and StreamHandler.
+	type ctxKey struct{}
+	reqWithVal := httptest.NewRequest(http.MethodGet, "http://example.com/ws", nil)
+	reqWithVal = reqWithVal.WithContext(context.WithValue(reqWithVal.Context(), ctxKey{}, "req-ctx-val"))
+
+	var gotUpgradeReq *http.Request
+	var gotUpgradeCtxVal any
+	emitReqUpSpy := newSpyResponseWriter()
+	emitReqUpResp := cakehttp.NewResponse().SetUpgrade(func(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
+		gotUpgradeReq = r
+		gotUpgradeCtxVal = ctx.Value(ctxKey{})
+		w.WriteHeader(http.StatusSwitchingProtocols)
+		return nil
+	})
+	if err := emitter.EmitRequest(emitReqUpResp, emitReqUpSpy, reqWithVal); err != nil {
+		t.Fatalf("EmitRequest upgrade: %v", err)
+	}
+	if gotUpgradeReq != reqWithVal || gotUpgradeCtxVal != "req-ctx-val" {
+		t.Fatalf("EmitRequest upgrade got req=%v ctxVal=%v, want %v / req-ctx-val", gotUpgradeReq, gotUpgradeCtxVal, reqWithVal)
+	}
+
+	var gotStreamCtxVal any
+	emitReqStreamSpy := newSpyResponseWriter()
+	emitReqStreamResp := cakehttp.NewResponse().SetStreamHandler(func(ctx context.Context, _ http.ResponseWriter) error {
+		gotStreamCtxVal = ctx.Value(ctxKey{})
+		return nil
+	})
+	if err := emitter.EmitRequest(emitReqStreamResp, emitReqStreamSpy, reqWithVal); err != nil {
+		t.Fatalf("EmitRequest stream: %v", err)
+	}
+	if gotStreamCtxVal != "req-ctx-val" {
+		t.Fatalf("EmitRequest stream ctxVal = %v, want req-ctx-val", gotStreamCtxVal)
+	}
 }
 
 func TestServerClosesResponseOnUpgradeAndStreamErrors(t *testing.T) {

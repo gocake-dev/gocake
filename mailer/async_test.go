@@ -842,3 +842,68 @@ func TestDeliverLaterConcurrentWorkerRace(t *testing.T) {
 		mem.AssertCount(t, total)
 	})
 }
+
+func TestDeliverLaterFailsFastOnMissingOrOversizedAttachment(t *testing.T) {
+	ctx := context.Background()
+	conn := openAsyncMailerDB(t, "sqlite:///"+t.TempDir()+"/att_fail.sqlite")
+	queue := jobs.NewQueue(conn)
+
+	// 1. Deleted attachment file causes DeliverLater to fail fast without enqueuing a broken job.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "temp.txt")
+	if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msgMissing, err := mailer.NewMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = msgMissing.SetFrom("noreply@example.com")
+	_, _ = msgMissing.SetTo("alice@example.com")
+	msgMissing.SetSubject("Missing attachment")
+	_, _ = msgMissing.SetBodyText("body")
+	if _, err := msgMissing.SetAttachments(mailer.Attachment{File: path}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mailer.DeliverLater(ctx, queue, msgMissing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("DeliverLater missing file = %v, want os.ErrNotExist", err)
+	}
+
+	// 2. Oversized attachment fails fast with ErrAttachmentTooLarge.
+	msgBig, err := mailer.NewMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = msgBig.SetFrom("noreply@example.com")
+	_, _ = msgBig.SetTo("alice@example.com")
+	msgBig.SetSubject("Oversized attachment")
+	_, _ = msgBig.SetBodyText("body")
+	msgBig.SetMaxAttachmentBytes(32)
+	if _, err := msgBig.SetAttachments(mailer.Attachment{
+		Uploaded: mailer.NewUploadedBytes(bytes.Repeat([]byte("A"), 33), "too-big.bin", "application/octet-stream"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mailer.DeliverLater(ctx, queue, msgBig); !errors.Is(err, mailer.ErrAttachmentTooLarge) {
+		t.Fatalf("DeliverLater oversized attachment = %v, want ErrAttachmentTooLarge", err)
+	}
+
+	// Confirm zero jobs were enqueued on either failure.
+	rows, err := conn.Query(ctx, "SELECT COUNT(*) FROM "+conn.QuoteIdentifier(jobs.DefaultTable))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var count int
+	if rows.Next() {
+		if err := rows.Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count != 0 {
+		t.Fatalf("jobs count = %d, want 0", count)
+	}
+}

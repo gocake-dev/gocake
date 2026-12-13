@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"reflect"
 	"strings"
@@ -276,6 +277,11 @@ type FlowConfig struct {
 	ResetSubject       string
 	VerifyEmailBuilder func(email, link, rawToken string) (subject, textBody, htmlBody string)
 	ResetEmailBuilder  func(email, link, rawToken string) (subject, textBody, htmlBody string)
+
+	// Logger receives diagnostic errors (such as post-lookup recipient, token,
+	// or delivery failures suppressed during RequestPasswordReset to prevent
+	// account enumeration). When nil, suppressed errors are not logged.
+	Logger *slog.Logger
 }
 
 // FlowService orchestrates email verification and password reset flows with
@@ -406,7 +412,8 @@ func (s *FlowService) ConfirmEmailVerification(ctx context.Context, rawToken str
 
 // RequestPasswordReset looks up email and, when found, issues a password_reset
 // token and dispatches a reset email containing BaseURL + ResetPath + "?token=" + rawToken.
-// To prevent account enumeration, it runs dummy work when email does not exist
+// To prevent account enumeration, it runs dummy work when email does not exist,
+// logs post-lookup recipient, token, or delivery failures via FlowConfig.Logger,
 // and returns the same neutral nil result whether or not the account exists.
 func (s *FlowService) RequestPasswordReset(ctx context.Context, email string) error {
 	if err := s.requireDependencies(true); err != nil {
@@ -426,10 +433,10 @@ func (s *FlowService) RequestPasswordReset(ctx context.Context, email string) er
 		return err
 	}
 
-	// Perform uniform CPU/crypto dummy work on both branches to avoid timing
-	// side channels revealing whether email exists.
-	s.runResetDummyWork(baseURL, email)
 	if user == nil {
+		// Perform dummy work only when the account does not exist so the
+		// missing-user branch equalizes work with a real reset request.
+		s.runResetDummyWork(baseURL, email)
 		return nil
 	}
 
@@ -438,23 +445,42 @@ func (s *FlowService) RequestPasswordReset(ctx context.Context, email string) er
 		to = email
 	}
 	if err := validateRecipientEmail(to); err != nil {
-		return err
+		s.logError(ctx, "authentication: password reset skipped due to invalid recipient email",
+			slog.String("user_id", user.ID),
+			slog.Any("error", err),
+		)
+		return nil
 	}
 
 	rawToken, _, err := s.config.Tokens.Issue(ctx, user.ID, TokenPurposePasswordReset, s.resetTTL, map[string]any{
 		"email": to,
 	})
 	if err != nil {
-		return err
+		s.logError(ctx, "authentication: password reset token issuance failed",
+			slog.String("user_id", user.ID),
+			slog.Any("error", err),
+		)
+		return nil
 	}
 
 	link, err := buildFlowLink(baseURL, s.resetPath, rawToken)
 	if err != nil {
-		return err
+		s.logError(ctx, "authentication: password reset link generation failed",
+			slog.String("user_id", user.ID),
+			slog.Any("error", err),
+		)
+		return nil
 	}
 
 	payload := s.buildResetEmail(to, link, rawToken)
-	return s.dispatchEmail(ctx, payload)
+	if err := s.dispatchEmail(ctx, payload); err != nil {
+		s.logError(ctx, "authentication: password reset email dispatch failed",
+			slog.String("user_id", user.ID),
+			slog.Any("error", err),
+		)
+		return nil
+	}
+	return nil
 }
 
 // CompletePasswordReset validates newPassword, atomically consumes the
@@ -570,6 +596,12 @@ func (s *FlowService) validateNewPassword(password string) error {
 		return s.config.PasswordValidator(password)
 	}
 	return nil
+}
+
+func (s *FlowService) logError(ctx context.Context, msg string, attrs ...any) {
+	if s.config.Logger != nil {
+		s.config.Logger.ErrorContext(ctx, msg, attrs...)
+	}
 }
 
 func (s *FlowService) runResetDummyWork(baseURL, email string) {

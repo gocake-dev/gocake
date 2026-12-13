@@ -302,6 +302,36 @@ func DiscoverOIDCProvider(ctx context.Context, cfg OIDCProviderConfig) (OAuth2Pr
 	return GenericOIDCProvider(cfg), nil
 }
 
+// OAuth2StateStore tracks single-use OAuth2 state nonces to prevent callback
+// replay across requests (and across instances when backed by shared storage).
+// Consume records state for ttl and reports true only if state was unused.
+type OAuth2StateStore interface {
+	Consume(ctx context.Context, state string, ttl time.Duration) (bool, error)
+}
+
+type memoryOAuth2StateStore struct {
+	now  func() time.Time
+	mu   sync.Mutex
+	used map[string]int64
+}
+
+func (s *memoryOAuth2StateStore) Consume(_ context.Context, state string, ttl time.Duration) (bool, error) {
+	now := s.now().UTC().Unix()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, exp := range s.used {
+		if now > exp {
+			delete(s.used, k)
+		}
+	}
+	if _, seen := s.used[state]; seen {
+		return false, nil
+	}
+	ttlSec := max(int64(ttl.Seconds()), 1)
+	s.used[state] = now + ttlSec
+	return true, nil
+}
+
 // OAuth2ClientConfig configures an OAuth2Client.
 type OAuth2ClientConfig struct {
 	// Providers registers the configured OAuth2 providers.
@@ -331,6 +361,9 @@ type OAuth2ClientConfig struct {
 	HTTPClient *http.Client
 	// Now overrides the clock for state issuance and expiry checks; time.Now when nil.
 	Now func() time.Time
+	// StateStore optionally overrides the single-use state replay store;
+	// defaults to an in-memory map bounded by StateTTL when nil.
+	StateStore OAuth2StateStore
 }
 
 // OAuth2CallbackResult holds the outcome of HandleCallback, embedding *Result so
@@ -349,8 +382,7 @@ type OAuth2Client struct {
 	config     OAuth2ClientConfig
 	mu         sync.RWMutex
 	providers  map[string]OAuth2Provider
-	usedMu     sync.Mutex
-	usedStates map[string]int64
+	stateStore OAuth2StateStore
 }
 
 // NewOAuth2Client validates config and constructs an OAuth2Client.
@@ -373,10 +405,17 @@ func NewOAuth2Client(config OAuth2ClientConfig) (*OAuth2Client, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
+	stateStore := config.StateStore
+	if stateStore == nil {
+		stateStore = &memoryOAuth2StateStore{
+			now:  config.Now,
+			used: map[string]int64{},
+		}
+	}
 	c := &OAuth2Client{
 		config:     config,
 		providers:  make(map[string]OAuth2Provider, len(config.Providers)),
-		usedStates: map[string]int64{},
+		stateStore: stateStore,
 	}
 	for _, p := range config.Providers {
 		if err := c.AddProvider(p); err != nil {
@@ -511,9 +550,21 @@ func (c *OAuth2Client) ClearStateCookie(req *cakehttp.ServerRequest, resp *cakeh
 	if resp == nil {
 		return nil
 	}
-	redirectURL := ""
+	resolvedProvider := ""
 	if len(providerName) > 0 && providerName[0] != "" {
-		if p, ok := c.Provider(providerName[0]); ok {
+		resolvedProvider = providerName[0]
+	} else if req != nil {
+		if rawCookie, ok := req.Cookie(c.config.StateCookieName); ok && rawCookie != "" {
+			if key, err := c.signingKey(); err == nil {
+				if payload, err := verifyStatePayload(rawCookie, key); err == nil {
+					resolvedProvider = payload.Provider
+				}
+			}
+		}
+	}
+	redirectURL := ""
+	if resolvedProvider != "" {
+		if p, ok := c.Provider(resolvedProvider); ok {
 			redirectURL, _ = resolveProviderRedirectURL(p)
 		}
 	}
@@ -539,7 +590,7 @@ func (c *OAuth2Client) HandleCallback(ctx context.Context, req *cakehttp.ServerR
 }
 
 func (c *OAuth2Client) executeCallback(ctx context.Context, req *cakehttp.ServerRequest, expectedProvider string) (*OAuth2CallbackResult, error) {
-	payload, provider, err := c.validateCallbackState(req, expectedProvider)
+	payload, provider, err := c.validateCallbackState(ctx, req, expectedProvider)
 	if err != nil {
 		return nil, err
 	}
@@ -630,7 +681,7 @@ func (c *OAuth2Client) executeCallback(ctx context.Context, req *cakehttp.Server
 	}, nil
 }
 
-func (c *OAuth2Client) validateCallbackState(req *cakehttp.ServerRequest, expectedProvider string) (oauth2StatePayload, OAuth2Provider, error) {
+func (c *OAuth2Client) validateCallbackState(ctx context.Context, req *cakehttp.ServerRequest, expectedProvider string) (oauth2StatePayload, OAuth2Provider, error) {
 	rawCookie, ok := req.Cookie(c.config.StateCookieName)
 	if !ok || rawCookie == "" {
 		return oauth2StatePayload{}, OAuth2Provider{}, ErrMissingOAuth2State
@@ -668,7 +719,12 @@ func (c *OAuth2Client) validateCallbackState(req *cakehttp.ServerRequest, expect
 	if subtle.ConstantTimeCompare([]byte(payload.State), []byte(queryState)) != 1 {
 		return oauth2StatePayload{}, OAuth2Provider{}, ErrOAuth2StateMismatch
 	}
-	if !c.consumeState(payload.State, payload.IssuedAt+ttlSec, now) {
+	remainingSec := max(payload.IssuedAt+ttlSec-now, 1)
+	consumed, err := c.stateStore.Consume(ctx, payload.State, time.Duration(remainingSec)*time.Second)
+	if err != nil {
+		return oauth2StatePayload{}, OAuth2Provider{}, err
+	}
+	if !consumed {
 		return oauth2StatePayload{}, OAuth2Provider{}, ErrOAuth2StateReused
 	}
 	return payload, provider, nil
@@ -700,21 +756,6 @@ func (c *OAuth2Client) pathBelongsToOtherProvider(reqPath, cookieProvider string
 		}
 	}
 	return matchedOther && !matchedCookieProvider
-}
-
-func (c *OAuth2Client) consumeState(state string, expiresAt, now int64) bool {
-	c.usedMu.Lock()
-	defer c.usedMu.Unlock()
-	for k, exp := range c.usedStates {
-		if now > exp {
-			delete(c.usedStates, k)
-		}
-	}
-	if _, seen := c.usedStates[state]; seen {
-		return false
-	}
-	c.usedStates[state] = expiresAt
-	return true
 }
 
 type oauth2TokenResponse struct {
@@ -918,10 +959,13 @@ func applyGitHubEmails(profile *OAuth2Profile, body []byte) error {
 		}
 		score := 0
 		if e.Verified {
-			score += 2
+			score += 8
 		}
 		if e.Primary {
 			score += 4
+		}
+		if !isGitHubNoReplyEmail(e.Email) {
+			score += 2
 		}
 		if strings.EqualFold(e.Email, profile.Email) {
 			score += 1
@@ -936,6 +980,11 @@ func applyGitHubEmails(profile *OAuth2Profile, body []byte) error {
 		profile.EmailVerified = best.Verified
 	}
 	return nil
+}
+
+func isGitHubNoReplyEmail(email string) bool {
+	lower := strings.ToLower(strings.TrimSpace(email))
+	return strings.HasSuffix(lower, "@users.noreply.github.com") || strings.HasSuffix(lower, "@noreply.github.com")
 }
 
 func (c *OAuth2Client) signingKey() ([]byte, error) {

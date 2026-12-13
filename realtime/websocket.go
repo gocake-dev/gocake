@@ -228,6 +228,10 @@ func (h *Hub) ServeWebSocket(
 	resp.SetDisableWriteTimeout(true)
 
 	resp.SetUpgrade(func(streamCtx context.Context, w http.ResponseWriter, r *http.Request) error {
+		if r == nil {
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return ErrNilRequest
+		}
 		if h.closed.Load() {
 			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 			return ErrHubClosed
