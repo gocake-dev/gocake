@@ -86,8 +86,8 @@ func TestMigrationsUpRollbackAndEnsureSchema(t *testing.T) {
 		conn := dbtest.Open(t, dsn)
 
 		migs := jobs.Migrations()
-		if len(migs) != 1 {
-			t.Fatalf("len(Migrations()) = %d, want 1", len(migs))
+		if len(migs) != 2 {
+			t.Fatalf("len(Migrations()) = %d, want 2", len(migs))
 		}
 		src := jobs.MigrationSource()
 		adapter, err := migrations.NewAdapter(conn, migrations.DefaultSchemaTable)
@@ -104,32 +104,38 @@ func TestMigrationsUpRollbackAndEnsureSchema(t *testing.T) {
 		if err := mgr.Migrate(ctx, migrations.MigrateOptions{}); err != nil {
 			t.Fatalf("Migrate up: %v", err)
 		}
-		has, err := adapter.HasTable(ctx, jobs.DefaultTable)
-		if err != nil || !has {
-			t.Fatalf("HasTable after migrate = %v, %v; want true", has, err)
+		for _, tbl := range []string{jobs.DefaultTable, jobs.DefaultCronLocksTable} {
+			has, err := adapter.HasTable(ctx, tbl)
+			if err != nil || !has {
+				t.Fatalf("HasTable(%q) after migrate = %v, %v; want true", tbl, has, err)
+			}
 		}
 
-		// Idempotent EnsureSchema succeeds when table already exists.
+		// Idempotent EnsureSchema succeeds when tables already exist.
 		if err := jobs.EnsureSchema(ctx, conn); err != nil {
-			t.Fatalf("EnsureSchema existing table: %v", err)
+			t.Fatalf("EnsureSchema existing tables: %v", err)
 		}
 
-		// Reversible Change migration rolls back cleanly.
+		// Reversible Change migrations roll back cleanly.
 		if err := mgr.Rollback(ctx, "0", false, true, false); err != nil {
 			t.Fatalf("Rollback: %v", err)
 		}
-		has, err = adapter.HasTable(ctx, jobs.DefaultTable)
-		if err != nil || has {
-			t.Fatalf("HasTable after rollback = %v, %v; want false", has, err)
+		for _, tbl := range []string{jobs.DefaultTable, jobs.DefaultCronLocksTable} {
+			has, err := adapter.HasTable(ctx, tbl)
+			if err != nil || has {
+				t.Fatalf("HasTable(%q) after rollback = %v, %v; want false", tbl, has, err)
+			}
 		}
 
-		// EnsureSchema creates the table cleanly when absent.
+		// EnsureSchema creates both tables cleanly when absent.
 		if err := jobs.EnsureSchema(ctx, conn); err != nil {
 			t.Fatalf("EnsureSchema fresh: %v", err)
 		}
-		has, err = adapter.HasTable(ctx, jobs.DefaultTable)
-		if err != nil || !has {
-			t.Fatalf("HasTable after EnsureSchema = %v, %v; want true", has, err)
+		for _, tbl := range []string{jobs.DefaultTable, jobs.DefaultCronLocksTable} {
+			has, err := adapter.HasTable(ctx, tbl)
+			if err != nil || !has {
+				t.Fatalf("HasTable(%q) after EnsureSchema = %v, %v; want true", tbl, has, err)
+			}
 		}
 	})
 }
