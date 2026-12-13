@@ -68,9 +68,6 @@ func (c *RoutesCommand) Execute(_ context.Context, args *console.Arguments, io *
 
 	routes := c.routes.Routes()
 	rows := make([][]string, 0, len(routes)+1)
-	// counter[template][method] counts the routes per template and method;
-	// "" is a route for any method.
-	counter := map[string]map[string]int{}
 	for _, r := range routes {
 		row := routeRow(r)
 		if showMiddlewares {
@@ -84,12 +81,6 @@ func (c *RoutesCommand) Execute(_ context.Context, args *console.Arguments, io *
 			row = append(row, defaults)
 		}
 		rows = append(rows, row)
-		if counter[r.Template()] == nil {
-			counter[r.Template()] = map[string]int{}
-		}
-		for _, m := range routeMethods(r) {
-			counter[r.Template()][m]++
-		}
 	}
 	if sorted {
 		sortRowsByName(rows)
@@ -100,15 +91,8 @@ func (c *RoutesCommand) Execute(_ context.Context, args *console.Arguments, io *
 	io.Out()
 
 	var duplicates [][]string
-	for _, r := range routes {
-		counts := counter[r.Template()]
-		for _, m := range routeMethods(r) {
-			_, anyMethod := counts[""]
-			if counts[m] > 1 || (m == "" && len(counts) > 1) || (m != "" && anyMethod) {
-				duplicates = append(duplicates, routeRow(r))
-				break
-			}
-		}
+	for _, r := range routeCollisions(routes) {
+		duplicates = append(duplicates, routeRow(r))
 	}
 	if len(duplicates) > 0 {
 		io.Warning("The following possible route collisions were detected.")
@@ -118,6 +102,34 @@ func (c *RoutesCommand) Execute(_ context.Context, args *console.Arguments, io *
 		io.Out()
 	}
 	return console.CodeSuccess, nil
+}
+
+// routeCollisions returns routes that share a URI template and overlap in HTTP
+// methods (same method, or any-method alongside another route on the same URI).
+func routeCollisions(routes []routing.RouteParser) []routing.RouteParser {
+	// counter[template][method] counts the routes per template and method;
+	// "" is a route for any method.
+	counter := map[string]map[string]int{}
+	for _, r := range routes {
+		if counter[r.Template()] == nil {
+			counter[r.Template()] = map[string]int{}
+		}
+		for _, m := range routeMethods(r) {
+			counter[r.Template()][m]++
+		}
+	}
+	var collisions []routing.RouteParser
+	for _, r := range routes {
+		counts := counter[r.Template()]
+		for _, m := range routeMethods(r) {
+			_, anyMethod := counts[""]
+			if counts[m] > 1 || (m == "" && len(counts) > 1) || (m != "" && anyMethod) {
+				collisions = append(collisions, r)
+				break
+			}
+		}
+	}
+	return collisions
 }
 
 // RoutesCheckCommand parses a URL string against a RouteCollection and prints

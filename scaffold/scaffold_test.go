@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -710,5 +711,34 @@ func TestScaffoldAssociationLinksNameTheTargetTable(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("view should contain %q:\n%s", want, body)
 		}
+	}
+}
+
+func TestScaffoldMetadataAndNilSafety(t *testing.T) {
+	var nilScaffold *scaffold.Scaffold[ScaffoldMock]
+	if _, ok := nilScaffold.ScaffoldMetadata(); ok {
+		t.Fatal("expected nil *Scaffold to return false")
+	}
+
+	table := orm.NewTable[ScaffoldMock](orm.TableConfig{Alias: "ScaffoldMocks", Table: "scaffold_mocks"})
+	s := scaffold.NewAPI(table)
+	s.IndexFields = []string{"id", "title"}
+	s.Filters = []scaffold.Filter{
+		{Field: "published"},
+		{Field: "title", Mode: scaffold.FilterSearch, Param: "q"},
+	}
+	s.ScopeQuery = func(_ context.Context, _ controller.Controller, q *orm.Query[ScaffoldMock]) (*orm.Query[ScaffoldMock], error) {
+		return q, nil
+	}
+
+	meta, ok := s.ScaffoldMetadata()
+	if !ok {
+		t.Fatal("expected non-nil *Scaffold to return true")
+	}
+	if meta.TableAlias != "ScaffoldMocks" || meta.TableName != "scaffold_mocks" || !meta.JSON || !meta.HasScopeQuery {
+		t.Fatalf("unexpected ScaffoldMetadata: %+v", meta)
+	}
+	if !slices.Equal(meta.IndexFields, []string{"id", "title"}) || len(meta.Filters) != 2 || meta.Filters[1].Param != "q" {
+		t.Fatalf("unexpected fields/filters in ScaffoldMetadata: %+v", meta)
 	}
 }

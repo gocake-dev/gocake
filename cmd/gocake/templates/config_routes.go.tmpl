@@ -1,0 +1,24 @@
+// Package config declares [[.AppName]]'s URL routes and scoped middleware.
+package config
+
+import (
+	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/routing"
+	"github.com/gocake-dev/gocake/utility"
+)
+
+// Routes connects the home page and the scaffolded /items routes under CSRF
+// protection (using DevCsrfConfig so parallel dev worktrees stay isolated).
+func Routes(routes *routing.RouteBuilder) {
+	routes.RegisterMiddleware("csrf", cakehttp.NewCsrfProtectionMiddleware(cakehttp.DevCsrfConfig(cakehttp.CsrfConfig{HTTPOnly: true})))
+	routes.Scope("/", nil, func(b *routing.RouteBuilder) {
+		b.SetRouteClass(routing.DashedRouteClass)
+		b.ApplyMiddleware("csrf")
+		b.Connect("/", map[string]string{"controller": "Home", "action": "index"}, routing.RouteOptions{Name: "home"})
+		b.Scope("/"+utility.Dasherize("Items"), map[string]string{"controller": "Items"}, func(items *routing.RouteBuilder) {
+			items.Connect("/", map[string]string{"action": "index"}, routing.RouteOptions{})
+			items.Connect("/{action}/*", nil, routing.RouteOptions{})
+		})
+		b.Fallbacks(nil)
+	})
+}

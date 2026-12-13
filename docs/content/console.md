@@ -66,15 +66,51 @@ func (App) Console(commands *console.CommandCollection) *console.CommandCollecti
 
 ## Registering All Default Application Commands
 
-Use `command.AddDefaultCommands` to register `version`, `server`, `routes`,
-`migrations migrate`/`status`/`rollback`/`create`, and every `bake *` command
-in a single call:
+Use `command.AddDefaultCommands` to register `version`, `inspect`, `server`,
+`dev`, `routes`, `migrations migrate`/`status`/`rollback`/`create`, and every
+`bake *` command in a single call:
 
 ```go
-// RegisterDefaultCommands registers version, server, routes, migrations, and
-// all bake * commands alongside application commands in one call.
+// RegisterDefaultCommands registers version, inspect, server, dev, routes,
+// migrations, and all bake * commands alongside application commands in one call.
 func RegisterDefaultCommands(c *console.CommandCollection, app cakehttp.Application, routes *routing.RouteCollection, src *migrations.Source) *console.CommandCollection {
 	return command.AddDefaultCommands(c, app, routes, src).
 		Add("greet", &GreetCommand{})
+}
+```
+
+## Inspecting Topology (`cake inspect`)
+
+`cake inspect` reports loaded plugins and enabled hooks (`core.PluginApplication`),
+registered routes and collisions (`routing.RouteCollection`), controllers and
+declarative `*scaffold.Scaffold[E]` metadata (discovered via
+`controller.FactoryProvider`, `cakehttp.BaseApplication.Handler()`, or
+`core.Container`), and migration status (applied vs. pending when the database
+is reachable, or declared migration versions cleanly when offline):
+
+- `cake inspect --json`: machine-readable JSON topology report.
+- `cake inspect --summary`: compact summary bounded under 1,500 tokens.
+
+## Hot-Reload Development Server (`cake dev`)
+
+`cake dev` watches `.go`, `.html`, `.tmpl`, `.css`, and `.js` files under the
+application root (skipping `.git`, `.cache`, `tmp`, `node_modules`, `vendor`,
+and `reference`), debounces edits, rebuilds, and restarts the server cleanly:
+
+- **Auto-port fallback**: defaults to `localhost:8765` (`-H`/`--host`,
+  `-p`/`--port`) and increments to the next free port when occupied (disable
+  with `--auto-port=false` or `--no-auto-port`).
+- **Runtime state file**: writes `tmp/dev-server.json` (`url`, `host`, `port`,
+  `pid`, `worktree`) while listening and removes it on shutdown.
+- **Parallel worktree isolation**: `command.WorktreeEnv(root, port)` sets
+  worktree-scoped defaults when unset — `DATABASE_URL` (`tmp/dev-<slug>.sqlite`),
+  a persistent salt in `tmp/security-salt`, and `GOCAKE_DEV_COOKIE_SUFFIX` for
+  CSRF and session cookie isolation across parallel `localhost` servers:
+
+```go
+// DevCSRFMiddleware builds CSRF protection that automatically isolates its
+// cookie name per worktree when running under `cake dev` (`GOCAKE_DEV_COOKIE_SUFFIX`).
+func DevCSRFMiddleware() cakehttp.Middleware {
+	return cakehttp.NewCsrfProtectionMiddleware(cakehttp.DevCsrfConfig(cakehttp.CsrfConfig{HTTPOnly: true}))
 }
 ```

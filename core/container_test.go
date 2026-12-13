@@ -415,3 +415,21 @@ func TestContainerConcurrentProviders(t *testing.T) {
 		t.Fatalf("Services ran %d times", p.services)
 	}
 }
+
+func TestContainerDefinitionIDsAndLookup(t *testing.T) {
+	c := NewContainer(NewConfigure())
+	c.Add("zeta", 1)
+	c.Add("alpha", 2)
+
+	ids := c.DefinitionIDs()
+	if !slices.Equal(ids, []string{"alpha", "zeta"}) {
+		t.Fatalf("DefinitionIDs = %v, want [alpha zeta]", ids)
+	}
+	def, ok := c.Definition("alpha")
+	if !ok || def.Concrete() != 2 {
+		t.Fatalf("Definition(alpha) = (%v, %v)", def, ok)
+	}
+	if _, ok := c.Definition("missing"); ok {
+		t.Fatal("expected missing definition to return false")
+	}
+}

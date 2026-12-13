@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,6 +61,146 @@ func (f *Factory) RegisterComponent(name string, factory ComponentFactory) *Fact
 	}
 	f.components[name] = factory
 	return f
+}
+
+// ScaffoldFilterMetadata describes one declarative filter configured on a scaffold.
+type ScaffoldFilterMetadata struct {
+	Field string `json:"field"`
+	Param string `json:"param"`
+	Mode  string `json:"mode"`
+}
+
+// ScaffoldMetadata describes a scaffolded controller's declarative configuration
+// without hitting the database.
+type ScaffoldMetadata struct {
+	TableAlias            string                   `json:"tableAlias,omitempty"`
+	TableName             string                   `json:"tableName,omitempty"`
+	PrimaryKey            string                   `json:"primaryKey,omitempty"`
+	JSON                  bool                     `json:"json"`
+	Actions               []string                 `json:"actions,omitempty"`
+	Filters               []ScaffoldFilterMetadata `json:"filters,omitempty"`
+	IndexFields           []string                 `json:"indexFields,omitempty"`
+	ViewFields            []string                 `json:"viewFields,omitempty"`
+	FormFields            []string                 `json:"formFields,omitempty"`
+	AddFields             []string                 `json:"addFields,omitempty"`
+	EditFields            []string                 `json:"editFields,omitempty"`
+	ExcludeFields         []string                 `json:"excludeFields,omitempty"`
+	Prefixes              map[string]string        `json:"prefixes,omitempty"`
+	HasScopeQuery         bool                     `json:"hasScopeQuery,omitempty"`
+	HasAuthorize          bool                     `json:"hasAuthorize,omitempty"`
+	HasBeforeMarshal      bool                     `json:"hasBeforeMarshal,omitempty"`
+	HasAfterSave          bool                     `json:"hasAfterSave,omitempty"`
+	HasAssociationOptions bool                     `json:"hasAssociationOptions,omitempty"`
+}
+
+// ScaffoldDescriber is optionally implemented by scaffolded controllers to
+// expose declarative metadata for CLI inspection without hitting the database.
+type ScaffoldDescriber interface {
+	ScaffoldMetadata() (ScaffoldMetadata, bool)
+}
+
+// Info describes a registered controller, its declared action methods, and
+// optional scaffold metadata.
+type Info struct {
+	Name     string            `json:"name"`
+	Plugin   string            `json:"plugin,omitempty"`
+	Prefix   string            `json:"prefix,omitempty"`
+	Type     string            `json:"type"`
+	Actions  []string          `json:"actions,omitempty"`
+	Scaffold *ScaffoldMetadata `json:"scaffold,omitempty"`
+}
+
+// FactoryProvider is an optional interface implemented by applications that
+// expose their controller Factory for inspection.
+type FactoryProvider interface {
+	ControllerFactory() *Factory
+}
+
+// Names returns the sorted names of all controllers registered on f.
+func (f *Factory) Names() []string {
+	if f == nil || len(f.controllers) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(f.controllers))
+	for name := range f.controllers {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// Inspect constructs each registered controller once and returns deterministic,
+// sorted metadata describing its actions and any embedded scaffold config.
+func (f *Factory) Inspect() []Info {
+	names := f.Names()
+	if len(names) == 0 {
+		return nil
+	}
+	out := make([]Info, 0, len(names))
+	for _, name := range names {
+		plugin, rest, found := strings.Cut(name, ".")
+		if !found {
+			plugin = ""
+			rest = name
+		}
+		prefix := ""
+		if idx := strings.LastIndex(rest, "/"); idx >= 0 {
+			prefix = rest[:idx]
+		}
+		info := Info{
+			Name:   name,
+			Plugin: plugin,
+			Prefix: prefix,
+		}
+		ctor := f.controllers[name]
+		if ctor != nil {
+			if ctrl := ctor(); ctrl != nil {
+				info.Type = fmt.Sprintf("%T", ctrl)
+				info.Actions = ActionNames(ctrl)
+				if sd, ok := ctrl.(ScaffoldDescriber); ok {
+					if meta, hasMeta := sd.ScaffoldMetadata(); hasMeta {
+						info.Scaffold = &meta
+					}
+				}
+			}
+		}
+		out = append(out, info)
+	}
+	return out
+}
+
+// ActionNames returns the sorted list of routable action names declared on c.
+func ActionNames(c Controller) []string {
+	if c == nil {
+		return nil
+	}
+	rv := reflect.ValueOf(c)
+	rt := rv.Type()
+	var actions []string
+	for i := range rt.NumMethod() {
+		m := rt.Method(i)
+		if !m.IsExported() || m.Name == "" || m.Name[0] < 'A' || m.Name[0] > 'Z' {
+			continue
+		}
+		action := strings.ToLower(m.Name[:1]) + m.Name[1:]
+		if isFrameworkMethod(action) {
+			continue
+		}
+		if isActionSignature(rv.Method(i).Type()) {
+			actions = append(actions, action)
+		}
+	}
+	slices.Sort(actions)
+	return actions
+}
+
+func isFrameworkMethod(name string) bool {
+	for _, fw := range frameworkMethods() {
+		if strings.EqualFold(fw, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // SetTemplates sets the templates the controllers render.
@@ -308,13 +449,8 @@ func GetAction(c Controller, action string) (reflect.Value, error) {
 }
 
 func actionMethod(c Controller, action string) (reflect.Value, bool) {
-	if action == "" || action[0] < 'a' || action[0] > 'z' {
+	if action == "" || action[0] < 'a' || action[0] > 'z' || isFrameworkMethod(action) {
 		return reflect.Value{}, false
-	}
-	for _, name := range frameworkMethods() {
-		if strings.EqualFold(name, action) {
-			return reflect.Value{}, false
-		}
 	}
 	m := reflect.ValueOf(c).MethodByName(strings.ToUpper(action[:1]) + action[1:])
 	if !m.IsValid() || !isActionSignature(m.Type()) {

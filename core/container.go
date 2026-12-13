@@ -297,6 +297,23 @@ func (c *Container) HasDefinition(id string) bool {
 	return ok
 }
 
+// DefinitionIDs returns the sorted IDs of definitions registered directly on c.
+func (c *Container) DefinitionIDs() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	ids := slices.Clone(c.order)
+	slices.Sort(ids)
+	return ids
+}
+
+// Definition returns the definition registered directly under id, if any.
+func (c *Container) Definition(id string) (*Definition, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	d, ok := c.definitions[id]
+	return d, ok
+}
+
 // knows reports whether id is a definition or a tag; c.mu is held.
 func (c *Container) knows(id string) bool {
 	if _, ok := c.definitions[id]; ok {

@@ -11,7 +11,8 @@ import (
 // AddDefaultCommands registers the standard GoCake application CLI commands on
 // c and returns c for fluent chaining:
 //   - version
-//   - server (when app != nil)
+//   - inspect
+//   - server, dev (when app != nil)
 //   - routes (when routes != nil)
 //   - migrations migrate, migrations status, migrations rollback (when migrationSource != nil)
 //   - migrations create and all bake * commands
@@ -21,9 +22,11 @@ func AddDefaultCommands(
 	routes *routing.RouteCollection,
 	migrationSource *migrations.Source,
 ) *console.CommandCollection {
-	c.Add("version", &VersionCommand{})
+	c.Add("version", &VersionCommand{}).
+		Add("inspect", NewInspectCommand(app, routes, migrationSource))
 	if app != nil {
-		c.Add("server", NewServerCommand(app))
+		c.Add("server", NewServerCommand(app)).
+			Add("dev", NewDevCommand())
 	}
 	if routes != nil {
 		c.Add("routes", NewRoutesCommand(routes))

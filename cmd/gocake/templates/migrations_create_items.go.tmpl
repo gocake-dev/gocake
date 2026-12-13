@@ -1,0 +1,19 @@
+package migrations
+
+import (
+	"context"
+
+	"github.com/gocake-dev/gocake/migrations"
+)
+
+// CreateItems creates the initial items table.
+type CreateItems struct{ migrations.BaseMigration }
+
+// Change creates the items table; rolling back drops it.
+func (m *CreateItems) Change(ctx context.Context) error {
+	return m.Table("items", nil).
+		AddColumn("name", migrations.TypeString, migrations.Options{"limit": 120, "null": false}).
+		AddColumn("done", migrations.TypeBoolean, migrations.Options{"default": false, "null": false}).
+		AddTimestamps("created", "modified").
+		Create(ctx)
+}

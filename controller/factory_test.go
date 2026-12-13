@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -309,5 +310,22 @@ func TestRegisterPanics(t *testing.T) {
 			}()
 			fn()
 		}()
+	}
+}
+
+func TestFactoryNamesAndInspect(t *testing.T) {
+	f := controller.NewFactory().
+		Register("Users", func() controller.Controller { return &CakesController{} }).
+		Register("Admin/Test", func() controller.Controller { return &TestController{} })
+
+	if names := f.Names(); !slices.Equal(names, []string{"Admin/Test", "Users"}) {
+		t.Fatalf("Names = %v", names)
+	}
+	infos := f.Inspect()
+	if len(infos) != 2 || infos[0].Name != "Admin/Test" || infos[0].Prefix != "Admin" || infos[1].Name != "Users" {
+		t.Fatalf("Inspect = %+v", infos)
+	}
+	if !slices.Equal(infos[1].Actions, []string{"index"}) {
+		t.Fatalf("Users actions = %v", infos[1].Actions)
 	}
 }
