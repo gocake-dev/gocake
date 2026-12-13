@@ -69,12 +69,14 @@ func ResetConfig() {
 }
 
 type clonedMailerState struct {
-	hasMessage   bool
-	message      *Message
-	hasRenderer  bool
-	renderer     *Renderer
-	hasTransport bool
-	transport    Transport
+	hasMessage    bool
+	message       *Message
+	hasRenderer   bool
+	renderer      *Renderer
+	hasTransport  bool
+	transport     Transport
+	transportName string
+	profile       string
 }
 
 // Mailer encapsulates reusable email logic, profile configuration, template
@@ -83,14 +85,16 @@ type clonedMailerState struct {
 type Mailer struct {
 	event.Dispatcher
 
-	name      string
-	message   *Message
-	renderer  *Renderer
-	transport Transport
-	logConfig *LogConfig
-	actions   map[string]ActionFunc
-	deliverFn DeliverFunc
-	cloned    clonedMailerState
+	name          string
+	message       *Message
+	renderer      *Renderer
+	transport     Transport
+	transportName string
+	profile       string
+	logConfig     *LogConfig
+	actions       map[string]ActionFunc
+	deliverFn     DeliverFunc
+	cloned        clonedMailerState
 }
 
 // New constructs a Mailer. If config is omitted, the "default" profile is
@@ -196,9 +200,12 @@ func (m *Mailer) SetTransport(t any) (*Mailer, error) {
 			return m, err
 		}
 		m.transport = tr
+		m.transportName = v
 		return m, nil
 	case Transport:
 		m.transport = v
+		m.transportName = ""
+		m.profile = ""
 		return m, nil
 	default:
 		return m, fmt.Errorf("%w: transport must be a name or Transport instance, got %T", ErrInvalidArgument, t)
@@ -217,6 +224,7 @@ func (m *Mailer) GetTransport() (Transport, error) {
 // to the Mailer, its Renderer/ViewBuilder, logging settings, and Message.
 func (m *Mailer) SetProfile(config any) (*Mailer, error) {
 	var cfg map[string]any
+	var profileName string
 	switch c := config.(type) {
 	case string:
 		loaded, ok := GetConfig(c)
@@ -224,12 +232,14 @@ func (m *Mailer) SetProfile(config any) (*Mailer, error) {
 			return m, fmt.Errorf("%w: unknown email configuration `%s`", ErrInvalidArgument, c)
 		}
 		cfg = loaded
+		profileName = c
 	case map[string]any:
 		cfg = maps.Clone(c)
 	default:
 		return m, fmt.Errorf("%w: profile must be a name or map[string]any, got %T", ErrInvalidArgument, config)
 	}
 
+	m.profile = ""
 	if tr, ok := cfg["transport"]; ok && tr != nil {
 		if _, err := m.SetTransport(tr); err != nil {
 			return m, err
@@ -287,6 +297,7 @@ func (m *Mailer) SetProfile(config any) (*Mailer, error) {
 	if _, err := m.message.SetConfig(cfg); err != nil {
 		return m, err
 	}
+	m.profile = profileName
 	return m, nil
 }
 
@@ -446,7 +457,10 @@ func (m *Mailer) Send(ctx context.Context, action string, args []any, headers ma
 }
 
 func (m *Mailer) backup() {
-	m.cloned = clonedMailerState{}
+	m.cloned = clonedMailerState{
+		transportName: m.transportName,
+		profile:       m.profile,
+	}
 	if m.message != nil {
 		m.cloned.hasMessage = true
 		m.cloned.message = m.message.Clone()
@@ -477,6 +491,8 @@ func (m *Mailer) restore() {
 	} else {
 		m.transport = nil
 	}
+	m.transportName = m.cloned.transportName
+	m.profile = m.cloned.profile
 	m.cloned = clonedMailerState{}
 }
 
@@ -485,6 +501,8 @@ func (m *Mailer) Reset() *Mailer {
 	m.message.Reset()
 	m.GetRenderer().Reset()
 	m.transport = nil
+	m.transportName = ""
+	m.profile = ""
 	m.cloned = clonedMailerState{}
 	return m
 }
