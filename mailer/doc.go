@@ -22,4 +22,7 @@
 //     [EventBeforeSend] / [EventAfterSend] events via
 //     [github.com/gocake-dev/gocake/event].
 //   - [MailerAwareTrait] for looking up registered mailers by name.
+//   - Asynchronous job-backed delivery via [SendJobKind], [SendJobPayload],
+//     [RegisterJob], [DeliverLater], [DeliverLaterTx], and (*Mailer).DeliverLater /
+//     (*Mailer).DeliverLaterTx backed by [github.com/gocake-dev/gocake/jobs].
 package mailer

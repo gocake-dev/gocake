@@ -3,7 +3,7 @@ title: "Mailer & Email Delivery"
 linkTitle: "Mailer"
 group: "Digging Deeper"
 weight: 45
-description: "The mailer package: RFC 2822/MIME Message, Mailer profiles and actions, Renderer, Debug/Mail/SMTP/Memory transports, and Resend, SendGrid, and Postmark HTTP API transports."
+description: "The mailer package: RFC 2822/MIME Message, Mailer profiles and actions, Renderer, Debug/Mail/SMTP/Memory transports, Resend/SendGrid/Postmark HTTP API transports, and async delivery backed by gocake/jobs."
 ---
 
 The package `github.com/gocake-dev/gocake/mailer` ports CakePHP 5's
@@ -11,7 +11,9 @@ The package `github.com/gocake-dev/gocake/mailer` ports CakePHP 5's
 `TransportFactory`, `DebugTransport`, `MailTransport`, and `SmtpTransport`,
 plus `Mailer.beforeSend` and `Mailer.afterSend` events) and adds
 `MemoryTransport` and pure-Go HTTP API transports (`ResendTransport`,
-`SendGridTransport`, and `PostmarkTransport`).
+`SendGridTransport`, and `PostmarkTransport`), as well as asynchronous
+job-backed delivery via `DeliverLater`, `DeliverLaterTx`, and `RegisterJob`
+built on [Background Jobs](/jobs/) (`github.com/gocake-dev/gocake/jobs`).
 
 | CakePHP / Provider | gocake |
 |---|---|
@@ -23,6 +25,7 @@ plus `Mailer.beforeSend` and `Mailer.afterSend` events) and adds
 | `ResendTransport` (`resend://`) | `mailer.NewResendTransport` |
 | `SendGridTransport` (`sendgrid://`) | `mailer.NewSendGridTransport` |
 | `PostmarkTransport` (`postmark://`) | `mailer.NewPostmarkTransport` |
+| Async queue delivery | `mailer.RegisterJob`, `DeliverLater`, `DeliverLaterTx` |
 
 ## Sending a message
 
@@ -144,5 +147,87 @@ func VerifyWelcomeEmail(t *testing.T) {
 	mem.AssertSubjectContains(t, "Welcome")
 	mem.AssertBodyContains(t, "Thanks for signing up")
 	mem.Reset()
+}
+```
+
+## Async delivery with jobs
+
+To send transactional emails without blocking HTTP handlers, register the
+built-in `mailer.SendJobKind` (`"gocake.mail.send"`) handler on a
+`jobs.Registry` with `mailer.RegisterJob`:
+
+```go
+// RegisterAsyncMailJobs registers mailer.SendJobKind ("gocake.mail.send") on reg
+// with a fallback transport and a named transport resolver.
+func RegisterAsyncMailJobs(reg *jobs.Registry, fallback, bulk mailer.Transport) {
+	mailer.RegisterJob(reg, fallback, mailer.WithTransportResolver(func(name string) (mailer.Transport, error) {
+		switch name {
+		case "bulk":
+			return bulk, nil
+		default:
+			return nil, errors.New("unknown transport: " + name)
+		}
+	}))
+}
+```
+
+`RegisterJob` also accepts `mailer.WithTransportRegistry` and
+`mailer.WithTransportFactory` (defaulting to `mailer.DefaultTransportFactory`
+when `SendJobPayload.TransportName` or `SendJobPayload.Profile` is set). When
+delivery fails with a non-retryable `4xx` `*mailer.HTTPTransportError` (or an
+unrecoverable message/recipient/configuration error), the handler wraps it with
+`jobs.Discard` so the worker moves the job directly to `state = 'dead'` instead
+of retrying. Transient `429`, `5xx`, and network errors remain retryable.
+
+Use `mailer.DeliverLaterTx` to commit or roll back an email job atomically
+alongside a `*sql.Tx`, or `mailer.DeliverLater` (which automatically joins any
+active `database.Connection.Transactional` context):
+
+```go
+// EnqueueOrderReceiptTx enqueues a transactional email inside tx so the mail
+// job commits or rolls back atomically with the surrounding database write.
+func EnqueueOrderReceiptTx(ctx context.Context, queue *jobs.Queue, tx *sql.Tx, to, orderID string) (int64, error) {
+	msg, err := mailer.NewMessage()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := msg.SetFrom("noreply@example.com", "GoCake"); err != nil {
+		return 0, err
+	}
+	if _, err := msg.SetTo(to); err != nil {
+		return 0, err
+	}
+	msg.SetSubject("Order " + orderID + " confirmed")
+	if _, err := msg.SetBodyText("Thanks for order " + orderID + "."); err != nil {
+		return 0, err
+	}
+	return mailer.DeliverLaterTx(ctx, queue, tx, msg, jobs.WithQueue("mail"))
+}
+```
+
+`*mailer.Mailer` also provides `DeliverLater` and `DeliverLaterTx` convenience
+methods, which accept either a built `*mailer.Message` or `nil` (rendering any
+configured template on the `Mailer` before serializing):
+
+```go
+// DeliverMailerLater configures a Mailer and enqueues its message asynchronously.
+func DeliverMailerLater(ctx context.Context, conn *database.Connection, to, name string) (int64, error) {
+	m, err := mailer.New()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := m.SetFrom("noreply@example.com", "GoCake"); err != nil {
+		return 0, err
+	}
+	if _, err := m.SetTo(to, name); err != nil {
+		return 0, err
+	}
+	m.SetSubject("Welcome, " + name)
+	if _, err := m.SetBodyText("Thanks for signing up, " + name + "."); err != nil {
+		return 0, err
+	}
+
+	queue := jobs.NewQueue(conn)
+	return m.DeliverLater(ctx, queue, nil, jobs.WithPriority(10))
 }
 ```
