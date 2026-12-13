@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -232,18 +234,23 @@ func TestServerConfigFromEnv(t *testing.T) {
 	}
 	c, err = cakehttp.ServerConfigFromEnv(env(map[string]string{
 		"SERVER_READ_TIMEOUT": "3s", "SERVER_WRITE_TIMEOUT": "30s", "SERVER_IDLE_TIMEOUT": "4s", "MAX_REQUEST_BODY": "1048576",
-		"TRUST_PROXY": "true",
+		"TRUST_PROXY": "true", "TRUSTED_PROXIES": "10.0.0.0/8,127.0.0.1,::1",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantPrefixes := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("127.0.0.1/32"),
+		netip.MustParsePrefix("::1/128"),
+	}
 	if c.ReadTimeout != 3*time.Second || c.ReadHeaderTimeout != 3*time.Second || c.WriteTimeout != 30*time.Second ||
-		c.IdleTimeout != 4*time.Second || c.MaxRequestBody != 1<<20 || !c.TrustProxy {
+		c.IdleTimeout != 4*time.Second || c.MaxRequestBody != 1<<20 || !c.TrustProxy || !slices.Equal(c.TrustedProxies, wantPrefixes) {
 		t.Errorf("config = %+v", c)
 	}
 	for k, v := range map[string]string{
 		"SERVER_READ_TIMEOUT": "soon", "SERVER_IDLE_TIMEOUT": "-1s", "MAX_REQUEST_BODY": "1MB", "SERVER_WRITE_TIMEOUT": "0",
-		"TRUST_PROXY": "maybe",
+		"TRUST_PROXY": "maybe", "TRUSTED_PROXIES": "10.0.0.0/8,not-a-cidr",
 	} {
 		if _, err := cakehttp.ServerConfigFromEnv(env(map[string]string{k: v})); err == nil || !strings.HasPrefix(err.Error(), k) {
 			t.Errorf("%s=%s: err = %v", k, v, err)

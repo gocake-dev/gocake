@@ -39,10 +39,45 @@ func TestBasePluginHookSwitches(t *testing.T) {
 	for hook, want := range map[Hook]bool{
 		HookRoutes: false, HookBootstrap: false,
 		HookConsole: true, HookMiddleware: true, HookServices: true,
+		HookEvents: true, HookJobs: true, HookRealtime: true,
 	} {
 		if got := p.IsEnabled(hook); got != want {
 			t.Errorf("IsEnabled(%s) = %v, want %v", hook, got, want)
 		}
+	}
+}
+
+func TestHooksJobsAndRealtime(t *testing.T) {
+	all := Hooks()
+	for _, want := range []Hook{HookBootstrap, HookConsole, HookMiddleware, HookRoutes, HookServices, HookEvents, HookJobs, HookRealtime} {
+		if !want.Valid() || !slices.Contains(all, want) {
+			t.Errorf("hook %q missing from Hooks() = %v", want, all)
+		}
+	}
+
+	on := NewBasePlugin(PluginOptions{Name: "RealtimeJobsOn"})
+	off := NewBasePlugin(PluginOptions{
+		Name:  "RealtimeJobsOff",
+		Hooks: map[Hook]bool{HookJobs: false, HookRealtime: false},
+	})
+	plugins := NewPluginCollection(NewConfigure())
+	mustAdd(t, plugins, on)
+	mustAdd(t, plugins, off)
+
+	if got := slices.Collect(plugins.With(HookJobs)); !slices.Equal(got, []Plugin{on}) {
+		t.Errorf("With(HookJobs) = %v, want [%v]", got, on)
+	}
+	if got := slices.Collect(plugins.With(HookRealtime)); !slices.Equal(got, []Plugin{on}) {
+		t.Errorf("With(HookRealtime) = %v, want [%v]", got, on)
+	}
+
+	off.Enable(HookJobs)
+	on.Disable(HookRealtime)
+	if got := slices.Collect(plugins.With(HookJobs)); !slices.Equal(got, []Plugin{on, off}) {
+		t.Errorf("after Enable(HookJobs): With(HookJobs) = %v, want [%v, %v]", got, on, off)
+	}
+	if got := slices.Collect(plugins.With(HookRealtime)); !slices.Equal(got, []Plugin{}) {
+		t.Errorf("after Disable(HookRealtime): With(HookRealtime) = %v, want empty", got)
 	}
 }
 

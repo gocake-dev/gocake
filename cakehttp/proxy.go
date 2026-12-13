@@ -1,6 +1,7 @@
 package cakehttp
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -40,15 +41,17 @@ func (r *ServerRequest) WithTrustedProxies(proxies []string) *ServerRequest {
 	c := r.cloneWithHTTPRequest()
 	c.trustedProxies = slices.Clone(proxies)
 	c.trustedPrefixes = parseTrustedProxies(proxies)
-	if addr, ok := parseProxyAddr(r.remoteAddr()); ok && matchesTrustedProxy(addr, c.trustedPrefixes) {
-		c.trustProxy = true
-	} else {
-		c.trustProxy = false
-	}
+	c.trustProxy = IsTrustedProxy(r.r.RemoteAddr, c.trustedPrefixes)
 	if c.r.URL != nil {
 		c.r.URL.Scheme = c.Scheme()
 	}
 	return c
+}
+
+func (r *ServerRequest) withTrustedPrefixes(prefixes []netip.Prefix) *ServerRequest {
+	c := *r
+	c.trustedPrefixes = prefixes
+	return &c
 }
 
 // Scheme returns "https" or "http": X-Forwarded-Proto as sent when the
@@ -124,7 +127,7 @@ func (r *ServerRequest) ClientIP() string {
 	if r.trustProxy {
 		if xff := r.HeaderLine("X-Forwarded-For"); xff != "" {
 			addresses := strings.Split(xff, ",")
-			if len(r.trustedProxies) == 0 {
+			if len(r.trustedPrefixes) == 0 {
 				if addr, ok := parseProxyAddr(addresses[len(addresses)-1]); ok {
 					return addr.String()
 				}
@@ -176,6 +179,63 @@ func parseProxyAddr(s string) (netip.Addr, bool) {
 	return addr.WithZone("").Unmap(), true
 }
 
+// ParseTrustedProxies parses a comma-separated list of IP addresses and CIDR
+// prefixes into normalized netip.Prefix values (bare IPv4 becomes /32, bare
+// IPv6 becomes /128, IPv4-mapped IPv6 is unmapped, and host bits are masked).
+// An empty or whitespace-only string returns nil, nil. Any invalid entry
+// returns an error.
+func ParseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var prefixes []netip.Prefix
+	for entry := range strings.SplitSeq(raw, ",") {
+		s := strings.TrimSpace(entry)
+		if s == "" {
+			continue
+		}
+		p, err := parseTrustedProxyEntry(s)
+		if err != nil {
+			return nil, fmt.Errorf("trusted proxy %q: %w", s, err)
+		}
+		prefixes = append(prefixes, p)
+	}
+	return prefixes, nil
+}
+
+// IsTrustedProxy reports whether remoteAddr (either "ip:port" or a bare IP)
+// matches any prefix in prefixes.
+func IsTrustedProxy(remoteAddr string, prefixes []netip.Prefix) bool {
+	if len(prefixes) == 0 {
+		return false
+	}
+	addr, ok := parseProxyAddr(splitRemoteHost(remoteAddr))
+	if !ok {
+		return false
+	}
+	return matchesTrustedProxy(addr, prefixes)
+}
+
+func parseTrustedProxyEntry(s string) (netip.Prefix, error) {
+	s = strings.TrimSpace(s)
+	if p, err := netip.ParsePrefix(s); err == nil {
+		return normalizeTrustedPrefix(p), nil
+	} else if strings.Contains(s, "/") {
+		return netip.Prefix{}, err
+	}
+	if a, ok := parseProxyAddr(s); ok {
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	return netip.Prefix{}, fmt.Errorf("invalid IP or CIDR %q", s)
+}
+
+func normalizeTrustedPrefix(p netip.Prefix) netip.Prefix {
+	if p.Addr().Is4In6() && p.Bits() >= 96 {
+		p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+	}
+	return p.Masked()
+}
+
 // parseTrustedProxies parses IP addresses and CIDR prefixes with net/netip.
 // Unparseable entries are ignored.
 func parseTrustedProxies(proxies []string) []netip.Prefix {
@@ -184,16 +244,8 @@ func parseTrustedProxies(proxies []string) []netip.Prefix {
 	}
 	prefixes := make([]netip.Prefix, 0, len(proxies))
 	for _, entry := range proxies {
-		s := strings.TrimSpace(entry)
-		if p, err := netip.ParsePrefix(s); err == nil {
-			if p.Addr().Is4In6() && p.Bits() >= 96 {
-				p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
-			}
-			prefixes = append(prefixes, p.Masked())
-			continue
-		}
-		if a, ok := parseProxyAddr(s); ok {
-			prefixes = append(prefixes, netip.PrefixFrom(a, a.BitLen()))
+		if p, err := parseTrustedProxyEntry(entry); err == nil {
+			prefixes = append(prefixes, p)
 		}
 	}
 	return prefixes
@@ -201,19 +253,27 @@ func parseTrustedProxies(proxies []string) []netip.Prefix {
 
 func matchesTrustedProxy(addr netip.Addr, prefixes []netip.Prefix) bool {
 	for _, p := range prefixes {
-		if p.Contains(addr) {
+		if !p.IsValid() {
+			continue
+		}
+		if normalizeTrustedPrefix(p).Contains(addr) {
 			return true
 		}
 	}
 	return false
 }
 
+func splitRemoteHost(remoteAddr string) string {
+	trimmed := strings.TrimSpace(remoteAddr)
+	host, _, err := net.SplitHostPort(trimmed)
+	if err != nil {
+		return trimmed
+	}
+	return host
+}
+
 // remoteAddr is REMOTE_ADDR: the connection's remote address without its
 // port.
 func (r *ServerRequest) remoteAddr() string {
-	host, _, err := net.SplitHostPort(r.r.RemoteAddr)
-	if err != nil {
-		return strings.TrimSpace(r.r.RemoteAddr)
-	}
-	return host
+	return splitRemoteHost(r.r.RemoteAddr)
 }

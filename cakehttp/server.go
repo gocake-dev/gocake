@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -60,7 +61,13 @@ type ServerConfig struct {
 	// proxy in front of the server (ServerRequest.WithTrustProxy):
 	// X-Forwarded-Proto then decides whether cookies are Secure. Set it
 	// only when a proxy that overwrites those headers is the sole way in.
+	// When TrustedProxies is non-empty, it takes precedence over TrustProxy.
 	TrustProxy bool
+	// TrustedProxies is the CIDR/IP allowlist of reverse proxies whose
+	// X-Forwarded-* headers the server trusts. When non-empty, ServeHTTP
+	// trusts proxy headers only when the peer IP (r.RemoteAddr) matches
+	// one of these prefixes.
+	TrustedProxies []netip.Prefix
 	// BasePath is the sub-path the application is mounted under, such as
 	// "/shop". When non-empty, ServeHTTP strips it from incoming request
 	// paths before routing, sets the "base" (routing.BaseAttribute) and
@@ -102,6 +109,16 @@ func (c ServerConfig) withDefaults() ServerConfig {
 	}
 	c.Form = c.Form.withDefaults()
 	c.Session = c.Session.WithDefaults()
+	if len(c.TrustedProxies) > 0 {
+		normalized := make([]netip.Prefix, 0, len(c.TrustedProxies))
+		for _, p := range c.TrustedProxies {
+			if !p.IsValid() {
+				continue
+			}
+			normalized = append(normalized, normalizeTrustedPrefix(p))
+		}
+		c.TrustedProxies = normalized
+	}
 	c.BasePath = normalizeBasePath(c.BasePath)
 	return c
 }
@@ -147,9 +164,10 @@ func stripBasePath(r *http.Request, base string) (*http.Request, bool) {
 
 // ServerConfigFromEnv reads the server limits from the environment
 // variables of an application's process contract: SERVER_READ_TIMEOUT,
-// SERVER_WRITE_TIMEOUT and SERVER_IDLE_TIMEOUT (Go durations) and
-// MAX_REQUEST_BODY (bytes), and TRUST_PROXY (a boolean as
-// strconv.ParseBool reads it). Unset or empty variables keep their
+// SERVER_WRITE_TIMEOUT and SERVER_IDLE_TIMEOUT (Go durations),
+// MAX_REQUEST_BODY (bytes), TRUST_PROXY (a boolean as
+// strconv.ParseBool reads it), TRUSTED_PROXIES (comma-separated IPs or
+// CIDRs), and APP_BASE_PATH. Unset or empty variables keep their
 // defaults; a value that does not parse, or is not positive, is an error.
 func ServerConfigFromEnv(lookup func(string) (string, bool)) (ServerConfig, error) {
 	var c ServerConfig
@@ -191,6 +209,13 @@ func ServerConfigFromEnv(lookup func(string) (string, bool)) (ServerConfig, erro
 			return ServerConfig{}, fmt.Errorf("TRUST_PROXY: %w", err)
 		}
 		c.TrustProxy = trust
+	}
+	if v, ok := lookup("TRUSTED_PROXIES"); ok && v != "" {
+		prefixes, err := ParseTrustedProxies(v)
+		if err != nil {
+			return ServerConfig{}, fmt.Errorf("TRUSTED_PROXIES: %w", err)
+		}
+		c.TrustedProxies = prefixes
 	}
 	if v, ok := lookup("APP_BASE_PATH"); ok && v != "" {
 		c.BasePath = v
@@ -383,7 +408,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	)
 	req, err := ReadServerRequest(reqHTTP, s.config.Form)
 	if err == nil {
-		req = req.WithTrustProxy(s.config.TrustProxy)
+		if len(s.config.TrustedProxies) > 0 {
+			trusted := IsTrustedProxy(r.RemoteAddr, s.config.TrustedProxies)
+			req = req.withTrustedPrefixes(s.config.TrustedProxies).WithTrustProxy(trusted)
+		} else {
+			req = req.WithTrustProxy(s.config.TrustProxy)
+		}
 		if s.config.BasePath != "" {
 			req = req.WithAttribute("base", s.config.BasePath).WithAttribute("webroot", s.config.BasePath+"/")
 		}

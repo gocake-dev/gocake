@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/gocake-dev/gocake/cakehttp"
 	"github.com/gocake-dev/gocake/cakehttp/client"
@@ -69,4 +70,27 @@ func ReadTicketInput(req *cakehttp.ServerRequest) (ticketID int, subject string,
 	internal = req.DataBool("is_internal")
 	tagIDs = req.DataIntSlice("tag_ids")
 	return ticketID, subject, internal, tagIDs, nil
+}
+
+// NewServerWithTrustedProxies configures a cakehttp.Server whose
+// X-Forwarded-* headers are honored only when the peer IP matches rawCIDRs.
+func NewServerWithTrustedProxies(app cakehttp.Application, rawCIDRs string) (*cakehttp.Server, error) {
+	prefixes, err := cakehttp.ParseTrustedProxies(rawCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	cfg := cakehttp.ServerConfig{
+		TrustedProxies: prefixes,
+	}
+	return cakehttp.NewServer(app, cfg, nil), nil
+}
+
+// AddHealthChecks registers /healthz liveness and /readyz readiness endpoints.
+func AddHealthChecks(queue *cakehttp.MiddlewareQueue, pingDB func(context.Context) error) *cakehttp.MiddlewareQueue {
+	return queue.Add(cakehttp.NewHealthMiddleware(cakehttp.HealthConfig{
+		Timeout: 2 * time.Second,
+		Checks: map[string]cakehttp.HealthCheck{
+			"db": pingDB,
+		},
+	}))
 }
