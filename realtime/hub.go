@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// Hub coordinates pub/sub event delivery over a Broker and serves SSE streams.
+// Hub coordinates pub/sub event delivery over a Broker and serves SSE streams
+// and WebSocket connections.
 type Hub struct {
 	broker       Broker
 	bufferSize   int
@@ -16,6 +17,7 @@ type Hub struct {
 	heartbeatSet bool
 	logger       *slog.Logger
 
+	done      chan struct{}
 	closed    atomic.Bool
 	closeOnce sync.Once
 	closeErr  error
@@ -67,6 +69,7 @@ func NewHub(opts ...HubOption) *Hub {
 		bufferSize: DefaultBufferSize,
 		heartbeat:  DefaultHeartbeat,
 		logger:     slog.New(slog.DiscardHandler),
+		done:       make(chan struct{}),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -151,9 +154,21 @@ func (h *Hub) Close() error {
 	}
 	h.closed.Store(true)
 	h.closeOnce.Do(func() {
+		if h.done != nil {
+			close(h.done)
+		}
 		if h.broker != nil {
 			h.closeErr = h.broker.Close()
 		}
 	})
 	return h.closeErr
+}
+
+func (h *Hub) hubDone() <-chan struct{} {
+	if h != nil && h.done != nil {
+		return h.done
+	}
+	ch := make(chan struct{})
+	close(ch)
+	return ch
 }
