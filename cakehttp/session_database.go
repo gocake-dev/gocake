@@ -85,7 +85,7 @@ func (t *SQLSessionTable) joinSQL(parts ...string) string {
 // FindSession reads the data column for id.
 func (t *SQLSessionTable) FindSession(ctx context.Context, id string) ([]byte, bool, error) {
 	q := t.joinSQL("SELECT data FROM ", t.table, " WHERE ", t.primaryKey, " = ", t.ph(1))
-	row := t.db.QueryRowContext(ctx, q, id) //nolint:gosec // table and primaryKey are caller-configured identifiers; id is parameterized
+	row := t.db.QueryRowContext(ctx, q, id)
 	var raw any
 	if err := row.Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -109,7 +109,7 @@ func (t *SQLSessionTable) FindSession(ctx context.Context, id string) ([]byte, b
 // existing row is updated (preserving the SessionHandler contract).
 func (t *SQLSessionTable) SaveSession(ctx context.Context, id string, data []byte, expires int64, loaded bool) error {
 	updateSQL := t.joinSQL("UPDATE ", t.table, " SET data = ", t.ph(1), ", expires = ", t.ph(2), " WHERE ", t.primaryKey, " = ", t.ph(3))
-	res, err := t.db.ExecContext(ctx, updateSQL, data, expires, id) //nolint:gosec // table and primaryKey are caller-configured identifiers; values are parameterized
+	res, err := t.db.ExecContext(ctx, updateSQL, data, expires, id)
 	if err != nil {
 		return err
 	}
@@ -120,14 +120,14 @@ func (t *SQLSessionTable) SaveSession(ctx context.Context, id string, data []byt
 		return nil
 	}
 	insertSQL := t.joinSQL("INSERT INTO ", t.table, " (", t.primaryKey, ", data, expires) VALUES (", t.ph(1), ", ", t.ph(2), ", ", t.ph(3), ")")
-	_, err = t.db.ExecContext(ctx, insertSQL, id, data, expires) //nolint:gosec // table and primaryKey are caller-configured identifiers; values are parameterized
+	_, err = t.db.ExecContext(ctx, insertSQL, id, data, expires)
 	return err
 }
 
 // DeleteSession deletes the row for id.
 func (t *SQLSessionTable) DeleteSession(ctx context.Context, id string) error {
 	q := t.joinSQL("DELETE FROM ", t.table, " WHERE ", t.primaryKey, " = ", t.ph(1))
-	_, err := t.db.ExecContext(ctx, q, id) //nolint:gosec // table and primaryKey are caller-configured identifiers; id is parameterized
+	_, err := t.db.ExecContext(ctx, q, id)
 	return err
 }
 

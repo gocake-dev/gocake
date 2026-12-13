@@ -35,6 +35,9 @@ linters:
     rules:
       - path: _test\.go
         linters: [gosec, noctx, bodyclose, contextcheck]
+      - path: cakehttp/session_database\.go$
+        linters: [gosec]
+        text: "G701"
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
