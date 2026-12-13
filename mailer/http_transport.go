@@ -50,7 +50,7 @@ var defaultSharedHTTPClient = &http.Client{Timeout: DefaultHTTPTimeout}
 // (POST https://api.resend.com/emails with Authorization: Bearer <apiKey>).
 type ResendTransport struct {
 	*BaseTransport
-	APIKey     string
+	APIKey     string `json:"-"`
 	BaseURL    string
 	HTTPClient *http.Client `json:"-"`
 }
@@ -114,7 +114,7 @@ func (t *ResendTransport) SendContext(ctx context.Context, message *Message) (Se
 // (POST https://api.sendgrid.com/v3/mail/send with Authorization: Bearer <apiKey>).
 type SendGridTransport struct {
 	*BaseTransport
-	APIKey     string
+	APIKey     string `json:"-"`
 	BaseURL    string
 	HTTPClient *http.Client `json:"-"`
 }
@@ -175,7 +175,7 @@ func (t *SendGridTransport) SendContext(ctx context.Context, message *Message) (
 // (POST https://api.postmarkapp.com/email with X-Postmark-Server-Token: <apiKey>).
 type PostmarkTransport struct {
 	*BaseTransport
-	APIKey     string
+	APIKey     string `json:"-"`
 	BaseURL    string
 	HTTPClient *http.Client `json:"-"`
 }

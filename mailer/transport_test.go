@@ -335,3 +335,97 @@ func TestTransportFactoryDSN(t *testing.T) {
 		t.Fatalf("unexpected DSN smtp config: host=%v user=%v", smtp.GetConfig("host"), smtp.GetConfig("username"))
 	}
 }
+
+func TestMailHeaderInjectionPrevented(t *testing.T) {
+	payloads := []struct {
+		name string
+		raw  string
+	}{
+		{name: "bare_lf", raw: "Hello\nBcc: attacker@evil.example"},
+		{name: "bare_cr", raw: "Hello\rBcc: attacker@evil.example"},
+		{name: "crlf", raw: "Hello\r\nBcc: attacker@evil.example"},
+		{name: "folded_crlf_space", raw: "Hello\r\n Bcc: attacker@evil.example"},
+		{name: "nul_and_lf", raw: "Hello\x00\nBcc: attacker@evil.example"},
+	}
+
+	for _, tc := range payloads {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := mailer.NewMessage()
+			if _, err := m.SetFrom("sender@example.com", tc.raw); err != nil {
+				t.Fatalf("SetFrom: %v", err)
+			}
+			if _, err := m.SetTo("victim@example.com", tc.raw); err != nil {
+				t.Fatalf("SetTo: %v", err)
+			}
+			m.SetSubject(tc.raw)
+			if _, err := m.SetHeaders(map[string]any{"X-Custom": tc.raw}); err != nil {
+				t.Fatalf("SetHeaders: %v", err)
+			}
+			if _, err := m.SetBodyText("Body text"); err != nil {
+				t.Fatalf("SetBodyText: %v", err)
+			}
+
+			for _, formatted := range m.FormatAddress([]mailer.Address{{Email: "victim@example.com", Name: tc.raw}}) {
+				if strings.ContainsAny(formatted, "\r\n\x00") {
+					t.Fatalf("FormatAddress retained control bytes: %q", formatted)
+				}
+			}
+			if encoded := m.EncodeForHeader(tc.raw); strings.ContainsAny(encoded, "\r\n\x00") {
+				t.Fatalf("EncodeForHeader retained control bytes: %q", encoded)
+			}
+
+			var capturedTo, capturedSubject, capturedHeaders string
+			tr := mailer.NewMailTransport()
+			tr.SetMailFunc(func(_ context.Context, to, subject, _, headers, _ string) error {
+				capturedTo = to
+				capturedSubject = subject
+				capturedHeaders = headers
+				return nil
+			})
+			res, err := tr.Send(context.Background(), m)
+			if err != nil {
+				t.Fatalf("MailTransport.Send: %v", err)
+			}
+			for _, field := range []string{capturedTo, capturedSubject} {
+				if strings.ContainsAny(field, "\r\n\x00") {
+					t.Fatalf("MailFunc field contains control bytes: %q", field)
+				}
+			}
+			for _, combined := range []string{capturedHeaders, res.Headers} {
+				if strings.Contains(combined, "\x00") {
+					t.Fatalf("headers contain NUL byte: %q", combined)
+				}
+				for line := range strings.SplitSeq(combined, "\r\n") {
+					if strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "bcc:") {
+						t.Fatalf("injected Bcc header line found: %q\nin:\n%s", line, combined)
+					}
+					if strings.ContainsAny(line, "\r\n") {
+						t.Fatalf("bare CR/LF inside header line %q", line)
+					}
+				}
+			}
+
+			dbgRes, err := mailer.NewDebugTransport().Send(context.Background(), m)
+			if err != nil {
+				t.Fatalf("DebugTransport.Send: %v", err)
+			}
+			for line := range strings.SplitSeq(dbgRes.Headers, "\r\n") {
+				if strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "bcc:") {
+					t.Fatalf("DebugTransport injected Bcc line: %q", line)
+				}
+				if strings.ContainsAny(line, "\r\n\x00") {
+					t.Fatalf("DebugTransport header line contains control bytes: %q", line)
+				}
+			}
+		})
+	}
+
+	m, _ := mailer.NewMessage()
+	m.SetEmailPattern(mailer.StringPtr("/.*/"))
+	if _, err := m.SetTo("victim@example.com\nBcc: evil@example.com"); !errors.Is(err, mailer.ErrInvalidArgument) {
+		t.Fatalf("expected invalid email error on newline in email, got %v", err)
+	}
+	if _, err := m.SetMessageID("<id@example.com\rBcc: evil@example.com>"); !errors.Is(err, mailer.ErrInvalidArgument) {
+		t.Fatalf("expected invalid Message-ID error on bare CR, got %v", err)
+	}
+}

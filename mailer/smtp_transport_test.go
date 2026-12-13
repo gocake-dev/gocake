@@ -1123,3 +1123,29 @@ func TestSmtpTransportLiveStartTLSAndAuth(t *testing.T) {
 		t.Fatalf("expected dot-stuffed body, got:\n%s", received[0])
 	}
 }
+
+func TestSmtpMarshalJSONRedactsPassword(t *testing.T) {
+	tr := mailer.NewSmtpTransport(map[string]any{
+		"host":     "smtp.example.com",
+		"port":     587,
+		"username": "postmaster",
+		"password": "super-secret-smtp-password",
+	})
+	raw, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if strings.Contains(string(raw), "super-secret-smtp-password") {
+		t.Fatalf("SmtpTransport JSON leaked password: %s", raw)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	if decoded["password"] != "[REDACTED]" {
+		t.Fatalf("password = %v, want [REDACTED]", decoded["password"])
+	}
+	if decoded["username"] != "postmaster" || decoded["host"] != "smtp.example.com" {
+		t.Fatalf("unexpected serialized config: %v", decoded)
+	}
+}

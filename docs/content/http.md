@@ -54,7 +54,8 @@ through to `next`:
   `Timeout` (default `5s`), returning `200 OK` with
   `{"status":"ok","checks":{"db":"ok"}}` when all checks pass, or
   `503 Service Unavailable` with
-  `{"status":"unhealthy","checks":{"db":"error: ..."}}` when any check fails.
+  `{"status":"unhealthy","checks":{"db":"unhealthy"}}` when any check fails
+  (set `ExposeDetails: true` to include `"error: ..."` messages).
 
 ```go
 // AddHealthChecks registers /healthz liveness and /readyz readiness endpoints.

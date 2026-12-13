@@ -385,3 +385,47 @@ func TestCheckMailerTransportWarnVsStrict(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckRedactsCredentialsInBaseURLAndMailerDSN(t *testing.T) {
+	baseURLCases := []struct {
+		raw    string
+		secret string
+	}{
+		{"https://user:supersecret_pass@app.example.com", "supersecret_pass"},
+		{"https://bare_secret_token@app.example.com", "bare_secret_token"},
+		{"https://user:supersecret_pass@app.example.com/%zz", "supersecret_pass"},
+	}
+	for _, tc := range baseURLCases {
+		env := validProdEnv()
+		env["APP_FULL_BASE_URL"] = tc.raw
+		report := deploy.Check(context.Background(), validCheckOptions(env))
+		item, ok := report.Find("app_full_base_url")
+		if !ok || item.Status != deploy.StatusFail {
+			t.Fatalf("APP_FULL_BASE_URL=%q: got %+v, want fail", tc.raw, item)
+		}
+		if strings.Contains(item.Message, tc.secret) || strings.Contains(item.Remediation, tc.secret) {
+			t.Fatalf("APP_FULL_BASE_URL=%q leaked secret in item: %+v", tc.raw, item)
+		}
+	}
+
+	mailerCases := []struct {
+		raw    string
+		secret string
+	}{
+		{"resend://re_secret_leak_check?a=%zz", "re_secret_leak_check"},
+		{"sendgrid://?apiKey=sg_secret_leak_check&a=%zz", "sg_secret_leak_check"},
+		{"smtp://user:smtp_secret_leak@smtp.example.com:99999", "smtp_secret_leak"},
+	}
+	for _, tc := range mailerCases {
+		env := validProdEnv()
+		env["MAILER_URL"] = tc.raw
+		report := deploy.Check(context.Background(), validCheckOptions(env))
+		item, ok := report.Find("mailer_transport")
+		if !ok || item.Status != deploy.StatusFail {
+			t.Fatalf("MAILER_URL=%q: got %+v, want fail", tc.raw, item)
+		}
+		if strings.Contains(item.Message, tc.secret) || strings.Contains(item.Remediation, tc.secret) {
+			t.Fatalf("MAILER_URL=%q leaked secret in item: %+v", tc.raw, item)
+		}
+	}
+}

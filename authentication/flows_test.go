@@ -592,3 +592,134 @@ func TestFlowServiceMailerBuildersAndBoolVerified(t *testing.T) {
 		t.Fatalf("CompletePasswordReset after rejected passwords: %v", err)
 	}
 }
+
+func TestFlowServiceEmailVerificationEmailBinding3DB(t *testing.T) {
+	testdb.Run(t, func(t *testing.T, kind, dsn string) {
+		ctx := context.Background()
+		conn, users := setupFlowTestDB(t, kind, dsn)
+
+		hash, err := (authentication.DefaultPasswordHasher{}).Hash("initial-pass-123")
+		if err != nil {
+			t.Fatal(err)
+		}
+		user := &flowTestUser{Email: "alice@example.com", PasswordHash: hash}
+		if ok, err := users.Save(ctx, user); err != nil || !ok {
+			t.Fatalf("save user: ok=%v err=%v", ok, err)
+		}
+
+		tr := mailer.NewMemoryTransport()
+		store := authentication.NewTokenStore(conn)
+		adapter := authentication.NewORMFlowUserAdapter(users, authentication.ORMFlowUserConfig{})
+		flows := authentication.NewFlowService(authentication.FlowConfig{
+			Tokens:    store,
+			Users:     adapter,
+			Transport: tr,
+			FromEmail: "noreply@example.com",
+			BaseURL:   "https://app.example.com",
+		})
+
+		if err := flows.RequestEmailVerification(ctx, fmt.Sprint(user.ID), "alice@example.com"); err != nil {
+			t.Fatalf("RequestEmailVerification: %v", err)
+		}
+		oldTok := extractTokenFromMessage(t, tr.Last(), "https://app.example.com/verify-email?token=")
+
+		// User changes email before redeeming the old verification token.
+		user.Email = "bob@example.com"
+		if ok, err := users.Save(ctx, user); err != nil || !ok {
+			t.Fatalf("update user email: ok=%v err=%v", ok, err)
+		}
+
+		if err := flows.ConfirmEmailVerification(ctx, oldTok); !errors.Is(err, authentication.ErrInvalidOrExpiredToken) {
+			t.Fatalf("ConfirmEmailVerification with stale email token = %v, want ErrInvalidOrExpiredToken", err)
+		}
+
+		reloaded, err := adapter.FindUserByID(ctx, fmt.Sprint(user.ID))
+		if err != nil || reloaded == nil || reloaded.EmailVerified {
+			t.Fatalf("user should NOT be verified after stale email token: user=%+v err=%v", reloaded, err)
+		}
+
+		// Issuing a new token with mixed case for the current email succeeds.
+		if err := flows.RequestEmailVerification(ctx, fmt.Sprint(user.ID), "Bob@Example.com"); err != nil {
+			t.Fatalf("RequestEmailVerification current email: %v", err)
+		}
+		newTok := extractTokenFromMessage(t, tr.Last(), "https://app.example.com/verify-email?token=")
+		if err := flows.ConfirmEmailVerification(ctx, newTok); err != nil {
+			t.Fatalf("ConfirmEmailVerification current email: %v", err)
+		}
+		reloaded, err = adapter.FindUserByID(ctx, fmt.Sprint(user.ID))
+		if err != nil || reloaded == nil || !reloaded.EmailVerified {
+			t.Fatalf("user should be verified after current email token: user=%+v err=%v", reloaded, err)
+		}
+	})
+}
+
+func TestFlowServicePasswordResetRevokesAllUserTokens3DB(t *testing.T) {
+	testdb.Run(t, func(t *testing.T, kind, dsn string) {
+		ctx := context.Background()
+		conn, users := setupFlowTestDB(t, kind, dsn)
+
+		hasher, err := authentication.NewDefaultPasswordHasher(4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldHash, err := hasher.Hash("old-password-123")
+		if err != nil {
+			t.Fatal(err)
+		}
+		user := &flowTestUser{Email: "carol@example.com", PasswordHash: oldHash}
+		if ok, err := users.Save(ctx, user); err != nil || !ok {
+			t.Fatalf("save user: ok=%v err=%v", ok, err)
+		}
+		other := &flowTestUser{Email: "dave@example.com", PasswordHash: oldHash}
+		if ok, err := users.Save(ctx, other); err != nil || !ok {
+			t.Fatalf("save other user: ok=%v err=%v", ok, err)
+		}
+
+		tr := mailer.NewMemoryTransport()
+		store := authentication.NewTokenStore(conn)
+		adapter := authentication.NewORMFlowUserAdapter(users, authentication.ORMFlowUserConfig{})
+		flows := authentication.NewFlowService(authentication.FlowConfig{
+			Tokens:         store,
+			Users:          adapter,
+			PasswordHasher: hasher,
+			Transport:      tr,
+			FromEmail:      "noreply@example.com",
+			BaseURL:        "https://app.example.com",
+		})
+
+		userID := fmt.Sprint(user.ID)
+		otherID := fmt.Sprint(other.ID)
+
+		apiRaw, _, err := store.Issue(ctx, userID, authentication.TokenPurposeAPIToken, 24*time.Hour, nil)
+		if err != nil {
+			t.Fatalf("issue api token: %v", err)
+		}
+		verifyRaw, _, err := store.Issue(ctx, userID, authentication.TokenPurposeEmailVerify, 24*time.Hour, map[string]any{"email": user.Email})
+		if err != nil {
+			t.Fatalf("issue verify token: %v", err)
+		}
+		otherAPIRaw, _, err := store.Issue(ctx, otherID, authentication.TokenPurposeAPIToken, 24*time.Hour, nil)
+		if err != nil {
+			t.Fatalf("issue other api token: %v", err)
+		}
+
+		if err := flows.RequestPasswordReset(ctx, user.Email); err != nil {
+			t.Fatalf("RequestPasswordReset: %v", err)
+		}
+		resetRaw := extractTokenFromMessage(t, tr.Last(), "https://app.example.com/reset-password?token=")
+
+		if err := flows.CompletePasswordReset(ctx, resetRaw, "brand-new-pass-456"); err != nil {
+			t.Fatalf("CompletePasswordReset: %v", err)
+		}
+
+		if _, err := store.Verify(ctx, authentication.TokenPurposeAPIToken, apiRaw); !errors.Is(err, authentication.ErrInvalidOrExpiredToken) {
+			t.Fatalf("user API token after password reset = %v, want ErrInvalidOrExpiredToken", err)
+		}
+		if _, err := store.Consume(ctx, authentication.TokenPurposeEmailVerify, verifyRaw); !errors.Is(err, authentication.ErrInvalidOrExpiredToken) {
+			t.Fatalf("user verify token after password reset = %v, want ErrInvalidOrExpiredToken", err)
+		}
+		if _, err := store.Verify(ctx, authentication.TokenPurposeAPIToken, otherAPIRaw); err != nil {
+			t.Fatalf("other user API token should remain valid, got %v", err)
+		}
+	})
+}

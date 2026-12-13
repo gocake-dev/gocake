@@ -137,4 +137,12 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 
 	runGo("build", "./...")
 	runGo("test", "-count=1", "./...")
+
+	appGoData, err := os.ReadFile(filepath.Join(appDir, "application.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(appGoData), `os.Getenv("APP_FULL_BASE_URL")`) || !strings.Contains(string(appGoData), `os.Getenv("APP_BASE_URL")`) {
+		t.Fatalf("generated application.go should check APP_FULL_BASE_URL with APP_BASE_URL fallback:\n%s", appGoData)
+	}
 }

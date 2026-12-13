@@ -988,3 +988,134 @@ func TestPanicRecoveryMultiQueueRunAtAndDelete(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkerLockOwnershipFence3DB(t *testing.T) {
+	testdb.Run(t, func(t *testing.T, kind, dsn string) {
+		ctx := context.Background()
+		conn := openJobsDB(t, dsn)
+
+		var nowMu sync.Mutex
+		now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+		clock := func() time.Time {
+			nowMu.Lock()
+			defer nowMu.Unlock()
+			return now
+		}
+		advance := func(d time.Duration) {
+			nowMu.Lock()
+			now = now.Add(d)
+			nowMu.Unlock()
+		}
+
+		q := jobs.NewQueue(conn, jobs.WithClock(clock))
+
+		for _, tc := range []struct {
+			name    string
+			slowErr error
+		}{
+			{name: "slow_complete", slowErr: nil},
+			{name: "slow_retry_fail", slowErr: errors.New("stale worker failure")},
+			{name: "slow_discard", slowErr: jobs.Discard(errors.New("stale worker discard"))},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				slowStarted := make(chan struct{})
+				releaseSlow := make(chan struct{})
+				fastStarted := make(chan struct{})
+				releaseFast := make(chan struct{})
+
+				var invocations atomic.Int32
+				slowReg := jobs.NewRegistry()
+				jobs.Register(slowReg, "fenced", func(context.Context, string) error {
+					if invocations.Add(1) == 1 {
+						close(slowStarted)
+						<-releaseSlow
+						return tc.slowErr
+					}
+					return errors.New("unexpected second call on slow worker")
+				})
+
+				fastReg := jobs.NewRegistry()
+				jobs.Register(fastReg, "fenced", func(context.Context, string) error {
+					close(fastStarted)
+					<-releaseFast
+					return nil
+				})
+
+				wSlow := jobs.NewWorker(conn, slowReg,
+					jobs.WithWorkerID("worker-slow"),
+					jobs.WithWorkerQueue(tc.name),
+					jobs.WithWorkerClock(clock),
+					jobs.WithVisibilityTimeout(100*time.Millisecond),
+					jobs.WithBaseBackoff(0),
+					jobs.WithBackoffJitter(0),
+				)
+				wFast := jobs.NewWorker(conn, fastReg,
+					jobs.WithWorkerID("worker-fast"),
+					jobs.WithWorkerQueue(tc.name),
+					jobs.WithWorkerClock(clock),
+					jobs.WithVisibilityTimeout(100*time.Millisecond),
+					jobs.WithBaseBackoff(0),
+					jobs.WithBackoffJitter(0),
+				)
+
+				jobID, err := q.Enqueue(ctx, "fenced", "payload", jobs.WithQueue(tc.name), jobs.WithMaxAttempts(3))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				slowErrCh := make(chan error, 1)
+				go func() {
+					_, pErr := wSlow.ProcessOne(ctx)
+					slowErrCh <- pErr
+				}()
+
+				<-slowStarted
+
+				// Advance past VisibilityTimeout, reap stale lock, and let wFast claim the job.
+				advance(time.Minute)
+				reaped, err := wFast.ReapStale(ctx)
+				if err != nil || reaped != 1 {
+					t.Fatalf("ReapStale = (%d, %v), want (1, nil)", reaped, err)
+				}
+
+				fastErrCh := make(chan error, 1)
+				go func() {
+					_, pErr := wFast.ProcessOne(ctx)
+					fastErrCh <- pErr
+				}()
+
+				<-fastStarted
+
+				// Now wSlow finishes while wFast holds the lock; wSlow must NOT clobber wFast!
+				close(releaseSlow)
+				if slowErr := <-slowErrCh; slowErr != nil {
+					t.Fatalf("slow worker ProcessOne returned error on lost lock: %v", slowErr)
+				}
+
+				mid, err := q.Get(ctx, jobID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mid.State != jobs.StateRunning || mid.LockedBy != "worker-fast" || mid.Attempt != 2 {
+					t.Fatalf("stale worker clobbered active job: %+v", mid)
+				}
+				if mid.LastError != "" {
+					t.Fatalf("stale worker overwrote last_error = %q", mid.LastError)
+				}
+
+				close(releaseFast)
+				if fastErr := <-fastErrCh; fastErr != nil {
+					t.Fatalf("fast worker ProcessOne: %v", fastErr)
+				}
+
+				done, err := q.Get(ctx, jobID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if done.State != jobs.StateCompleted || done.Attempt != 2 {
+					t.Fatalf("final job state = %+v, want completed attempt 2", done)
+				}
+			})
+		}
+	})
+}

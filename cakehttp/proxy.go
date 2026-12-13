@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // This file ports the parts of CakePHP's ServerRequest that a reverse proxy
@@ -54,13 +55,18 @@ func (r *ServerRequest) withTrustedPrefixes(prefixes []netip.Prefix) *ServerRequ
 	return &c
 }
 
-// Scheme returns "https" or "http": X-Forwarded-Proto as sent when the
-// proxy is trusted and the header is present, else "https" when the
-// connection is TLS.
+// Scheme returns "https" or "http": the first comma-separated X-Forwarded-Proto
+// value when the proxy is trusted and the value is "http" or "https"
+// (case-insensitive, normalized lowercase), else "https" when the connection
+// is TLS.
 func (r *ServerRequest) Scheme() string {
 	if r.trustProxy {
-		if p := r.r.Header.Get("X-Forwarded-Proto"); p != "" {
-			return p
+		if p := r.HeaderLine("X-Forwarded-Proto"); p != "" {
+			first, _, _ := strings.Cut(p, ",")
+			first = strings.ToLower(strings.TrimSpace(first))
+			if first == "http" || first == "https" {
+				return first
+			}
 		}
 	}
 	if r.r.TLS != nil || strings.EqualFold(r.r.URL.Scheme, "https") {
@@ -78,15 +84,38 @@ func (r *ServerRequest) Scheme() string {
 func (r *ServerRequest) IsSecure() bool { return strings.EqualFold(r.Scheme(), "https") }
 
 // Host returns the host the request was sent to, with its port when the
-// client gave one: X-Forwarded-Host when the proxy is trusted and the
-// header is present, else the Host header.
+// client gave one: the first comma-separated entry of X-Forwarded-Host when
+// the proxy is trusted and the value is syntactically valid (no whitespace,
+// "/", "\", "@", "?", "#", or control characters), else the Host header.
 func (r *ServerRequest) Host() string {
 	if r.trustProxy {
-		if h := r.r.Header.Get("X-Forwarded-Host"); h != "" {
-			return h
+		if h := r.HeaderLine("X-Forwarded-Host"); h != "" {
+			first, _, _ := strings.Cut(h, ",")
+			first = strings.TrimSpace(first)
+			if isValidForwardedHost(first) {
+				return first
+			}
 		}
 	}
 	return r.r.Host
+}
+
+func isValidForwardedHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		b := host[i]
+		if b <= 0x20 || b == 0x7f || b == '/' || b == '\\' || b == '@' || b == '?' || b == '#' {
+			return false
+		}
+	}
+	for _, r := range host {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // Port returns the port the request was handled on: X-Forwarded-Port when
@@ -131,24 +160,25 @@ func (r *ServerRequest) ClientIP() string {
 				if addr, ok := parseProxyAddr(addresses[len(addresses)-1]); ok {
 					return addr.String()
 				}
-			} else {
-				var leftMost netip.Addr
-				allTrusted := true
-				for i := len(addresses) - 1; i >= 0; i-- {
-					addr, ok := parseProxyAddr(addresses[i])
-					if !ok {
-						allTrusted = false
-						break
-					}
-					if !matchesTrustedProxy(addr, r.trustedPrefixes) {
-						return addr.String()
-					}
-					leftMost = addr
-				}
-				if allTrusted && leftMost.IsValid() {
-					return leftMost.String()
-				}
+				return r.remoteAddr()
 			}
+			var leftMost netip.Addr
+			allTrusted := true
+			for i := len(addresses) - 1; i >= 0; i-- {
+				addr, ok := parseProxyAddr(addresses[i])
+				if !ok {
+					allTrusted = false
+					break
+				}
+				if !matchesTrustedProxy(addr, r.trustedPrefixes) {
+					return addr.String()
+				}
+				leftMost = addr
+			}
+			if allTrusted && leftMost.IsValid() {
+				return leftMost.String()
+			}
+			return r.remoteAddr()
 		}
 		if ip := r.r.Header.Get("X-Real-IP"); ip != "" {
 			if addr, ok := parseProxyAddr(ip); ok {

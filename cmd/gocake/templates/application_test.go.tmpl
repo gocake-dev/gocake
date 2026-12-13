@@ -16,6 +16,7 @@ import (
 	"github.com/gocake-dev/gocake/console"
 	"github.com/gocake-dev/gocake/console/consoletest"
 	"github.com/gocake-dev/gocake/datasource"
+	"github.com/gocake-dev/gocake/routing"
 
 	app "[[.Module]]"
 )
@@ -88,5 +89,37 @@ func TestApplicationEndToEnd(t *testing.T) {
 	_ = apiResp.Body.Close()
 	if apiResp.StatusCode != http.StatusOK || !strings.Contains(string(apiBody), `"items"`) {
 		t.Fatalf("GET /items JSON: status=%d body=%s", apiResp.StatusCode, apiBody)
+	}
+}
+
+func TestApplicationBaseURLEnvResolution(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "baseurl.sqlite")
+	t.Setenv("DATABASE_URL", "sqlite:///"+dbPath)
+	t.Cleanup(func() {
+		datasource.Drop("default")
+		_ = routing.SetFullBaseURL("")
+	})
+
+	a := app.New()
+
+	// APP_FULL_BASE_URL takes precedence over APP_BASE_URL.
+	t.Setenv("APP_FULL_BASE_URL", "https://full.example.com")
+	t.Setenv("APP_BASE_URL", "https://legacy.example.com")
+	if err := a.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap with APP_FULL_BASE_URL: %v", err)
+	}
+	if got := routing.FullBaseURL(); got != "https://full.example.com" {
+		t.Fatalf("FullBaseURL = %q, want https://full.example.com", got)
+	}
+
+	// Falls back to APP_BASE_URL when APP_FULL_BASE_URL is empty.
+	datasource.Drop("default")
+	t.Setenv("APP_FULL_BASE_URL", "")
+	t.Setenv("APP_BASE_URL", "https://legacy.example.com")
+	if err := a.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap fallback APP_BASE_URL: %v", err)
+	}
+	if got := routing.FullBaseURL(); got != "https://legacy.example.com" {
+		t.Fatalf("FullBaseURL fallback = %q, want https://legacy.example.com", got)
 	}
 }

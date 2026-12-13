@@ -265,6 +265,7 @@ func convertCharset(text, fromCharset, toCharset string) (string, error) {
 // ("B") encoded-words, mirroring PHP's mb_encode_mimeheader($text, $charset, 'B').
 // Pure printable ASCII strings without non-ASCII bytes are returned unchanged.
 func encodeMIMEHeader(text, targetCharset string) string {
+	text = stripCRLF(text)
 	if text == "" {
 		return ""
 	}

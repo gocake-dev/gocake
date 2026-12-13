@@ -657,3 +657,42 @@ func assertStringSliceEqual(t *testing.T, raw any, want []string) {
 		}
 	}
 }
+
+func TestHTTPTransportsMarshalJSONOmitsAPIKey(t *testing.T) {
+	secrets := []struct {
+		name      string
+		transport any
+		secret    string
+	}{
+		{
+			name:      "resend",
+			transport: mailer.NewResendTransport(map[string]any{"apiKey": "re_secret_12345"}),
+			secret:    "re_secret_12345",
+		},
+		{
+			name:      "sendgrid",
+			transport: mailer.NewSendGridTransport(map[string]any{"apiKey": "SG.secret_67890"}),
+			secret:    "SG.secret_67890",
+		},
+		{
+			name:      "postmark",
+			transport: mailer.NewPostmarkTransport(map[string]any{"apiKey": "pm_secret_abcde"}),
+			secret:    "pm_secret_abcde",
+		},
+	}
+
+	for _, tc := range secrets {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.transport)
+			if err != nil {
+				t.Fatalf("json.Marshal(%s): %v", tc.name, err)
+			}
+			if strings.Contains(string(raw), tc.secret) {
+				t.Fatalf("%s JSON leaked APIKey: %s", tc.name, raw)
+			}
+			if strings.Contains(strings.ToLower(string(raw)), "apikey") {
+				t.Fatalf("%s JSON should omit APIKey field: %s", tc.name, raw)
+			}
+		})
+	}
+}

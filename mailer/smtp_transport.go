@@ -606,7 +606,11 @@ func (t *SmtpTransport) smtpSendLocked(ctx context.Context, data *string, checkC
 func (t *SmtpTransport) MarshalJSON() ([]byte, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return json.Marshal(t.allConfigMap())
+	cfg := t.allConfigMap()
+	if pw, ok := cfg["password"].(string); ok && pw != "" {
+		cfg["password"] = "[REDACTED]"
+	}
+	return json.Marshal(cfg)
 }
 
 // UnmarshalJSON restores SmtpTransport configuration with no active socket

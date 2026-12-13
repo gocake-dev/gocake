@@ -26,24 +26,41 @@ var dsnPattern = regexp.MustCompile(`^` +
 	`(?P<_fragment>#(?P<fragment>.*))?` +
 	`$`)
 
-// The password of a DSN, in its user-info or as a query argument.
+// The credentials of a DSN, in its user-info, shorthand host/user, or query arguments.
 var (
 	dsnUserInfoPassword = regexp.MustCompile(`^([^:/?#]*://[^:@/?#]*:)[^/?#]*@`)
-	dsnQueryPassword    = regexp.MustCompile(`([?&]password(?:\[[^\]=&#]*\])*=)[^&#]*`)
+	dsnQuerySecret      = regexp.MustCompile(`(?i)([?&](?:password|api_?key|token|server_?token|secret)(?:\[[^\]=&#]*\])*=)[^&#]*`)
+	dsnShorthandToken   = regexp.MustCompile(`(?i)^((?:resend|sendgrid|postmark)://)(?:([^:@/?#]+)@|([^/?#:@]+))`)
 )
 
-// redactDSN hides the passwords of dsn, so that an error about a malformed
-// DSN can be logged. CakePHP quotes the whole string; a secret in a log is
-// worse than a less precise message. m is dsnPattern's submatch index of
-// dsn, or nil when dsn did not match: when it matched, the password group
-// is cut out by position, since a password may hold "/", "?" or "#".
+func isCanonicalHTTPMailerHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "api.resend.com", "api.sendgrid.com", "api.postmarkapp.com":
+		return true
+	default:
+		return false
+	}
+}
+
+// redactDSN hides passwords, API keys, tokens, secrets, and shorthand mailer
+// credentials in dsn so that an error about a malformed DSN can be logged
+// safely. m is dsnPattern's submatch index of dsn, or nil when dsn did not
+// match: when it matched, the password group is cut out by position, since a
+// password may hold "/", "?" or "#".
 func redactDSN(dsn string, m []int) string {
 	if i := dsnPattern.SubexpIndex("password"); m != nil && m[2*i] >= 0 {
 		dsn = dsn[:m[2*i]] + "*****" + dsn[m[2*i+1]:]
 	} else {
 		dsn = dsnUserInfoPassword.ReplaceAllString(dsn, "${1}*****@")
 	}
-	return dsnQueryPassword.ReplaceAllString(dsn, "${1}*****")
+	if sm := dsnShorthandToken.FindStringSubmatchIndex(dsn); sm != nil {
+		if sm[4] >= 0 {
+			dsn = dsn[:sm[4]] + "*****" + dsn[sm[5]:]
+		} else if sm[6] >= 0 && !isCanonicalHTTPMailerHost(dsn[sm[6]:sm[7]]) {
+			dsn = dsn[:sm[6]] + "*****" + dsn[sm[7]:]
+		}
+	}
+	return dsnQuerySecret.ReplaceAllString(dsn, "${1}*****")
 }
 
 // ParseDSN turns a DSN URL such as "mysql://user:pass@host:3306/db?log=1"

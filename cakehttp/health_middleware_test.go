@@ -1,9 +1,11 @@
 package cakehttp_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -140,8 +142,11 @@ func TestHealthMiddlewareReadinessFailuresTimeoutAndPanic(t *testing.T) {
 	if resp.StatusCode() != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", resp.StatusCode())
 	}
-	if got := string(resp.Body()); got != `{"status":"unhealthy","checks":{"cache":"ok","db":"error: connection refused"}}` {
+	if got := string(resp.Body()); got != `{"status":"unhealthy","checks":{"cache":"ok","db":"unhealthy"}}` {
 		t.Errorf("body = %q", got)
+	}
+	if strings.Contains(string(resp.Body()), "connection refused") {
+		t.Errorf("default /readyz leaked raw error: %q", string(resp.Body()))
 	}
 
 	// HEAD /readyz preserves 503 status with empty body.
@@ -193,17 +198,81 @@ func TestHealthMiddlewareReadinessFailuresTimeoutAndPanic(t *testing.T) {
 	if payload.Status != "unhealthy" {
 		t.Errorf("status = %q, want unhealthy", payload.Status)
 	}
-	if !strings.HasPrefix(payload.Checks["ctx_slow"], "error: ") {
-		t.Errorf("ctx_slow = %q", payload.Checks["ctx_slow"])
+	for _, key := range []string{"ctx_slow", "blocking_slow", "panicker", "nil_check"} {
+		if payload.Checks[key] != "unhealthy" {
+			t.Errorf("%s = %q, want unhealthy", key, payload.Checks[key])
+		}
 	}
-	if !strings.HasPrefix(payload.Checks["blocking_slow"], "error: ") {
-		t.Errorf("blocking_slow = %q", payload.Checks["blocking_slow"])
+	if strings.Contains(string(tResp.Body()), "boom") || strings.Contains(string(tResp.Body()), "nil health check") {
+		t.Errorf("default /readyz leaked internal error/panic payload: %s", string(tResp.Body()))
 	}
-	if payload.Checks["panicker"] != "error: panic: boom" {
-		t.Errorf("panicker = %q", payload.Checks["panicker"])
+}
+
+func TestHealthMiddlewareExposeDetailsAndLogging(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+
+	// Default (ExposeDetails: false) hides raw errors & panic payloads from HTTP body while logging them.
+	redactedMW := cakehttp.NewHealthMiddleware(cakehttp.HealthConfig{
+		Logger: logger,
+		Checks: map[string]cakehttp.HealthCheck{
+			"db": func(context.Context) error {
+				return errors.New("postgres://app:secret@10.0.0.5:5432 connection refused")
+			},
+			"panicker": func(context.Context) error {
+				panic("internal panic secret")
+			},
+		},
+	})
+	resp, err := redactedMW.Process(cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "/readyz", nil)), nil)
+	if err != nil {
+		t.Fatalf("GET /readyz (redacted): %v", err)
 	}
-	if payload.Checks["nil_check"] != "error: nil health check" {
-		t.Errorf("nil_check = %q", payload.Checks["nil_check"])
+	if resp.StatusCode() != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", resp.StatusCode())
+	}
+	body := string(resp.Body())
+	if body != `{"status":"unhealthy","checks":{"db":"unhealthy","panicker":"unhealthy"}}` {
+		t.Fatalf("unexpected redacted body: %s", body)
+	}
+	if !strings.Contains(logBuf.String(), "connection refused") || !strings.Contains(logBuf.String(), "internal panic secret") {
+		t.Fatalf("expected logger to record internal error & panic, got: %s", logBuf.String())
+	}
+
+	// Opt-in ExposeDetails: true returns diagnostic error & panic payloads.
+	detailedMW := cakehttp.NewHealthMiddleware(cakehttp.HealthConfig{
+		ExposeDetails: true,
+		Checks: map[string]cakehttp.HealthCheck{
+			"db": func(context.Context) error {
+				return errors.New("connection refused")
+			},
+			"panicker": func(context.Context) error {
+				panic("boom")
+			},
+			"ok_dep": func(context.Context) error {
+				return nil
+			},
+		},
+	})
+	dResp, err := detailedMW.Process(cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "/readyz", nil)), nil)
+	if err != nil {
+		t.Fatalf("GET /readyz (detailed): %v", err)
+	}
+	var detailed struct {
+		Status string            `json:"status"`
+		Checks map[string]string `json:"checks"`
+	}
+	if err := json.Unmarshal(dResp.Body(), &detailed); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if detailed.Checks["db"] != "error: connection refused" {
+		t.Errorf("db = %q, want error: connection refused", detailed.Checks["db"])
+	}
+	if detailed.Checks["panicker"] != "error: panic: boom" {
+		t.Errorf("panicker = %q, want error: panic: boom", detailed.Checks["panicker"])
+	}
+	if detailed.Checks["ok_dep"] != "ok" {
+		t.Errorf("ok_dep = %q, want ok", detailed.Checks["ok_dep"])
 	}
 }
 

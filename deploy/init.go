@@ -319,15 +319,16 @@ RUN go mod download
 
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/app %s
+RUN mkdir -p /out/templates /out/webroot && \
+	([ ! -d templates ] || cp -r templates/. /out/templates/) && \
+	([ ! -d webroot ] || cp -r webroot/. /out/webroot/)
 
 FROM gcr.io/distroless/static-debian12:nonroot
 
 WORKDIR /app
 COPY --from=builder --chown=nonroot:nonroot /out/app /app/app
-# If your application reads templates/ or webroot/ from disk instead of go:embed,
-# uncomment the matching COPY lines below:
-# COPY --from=builder --chown=nonroot:nonroot /src/templates /app/templates
-# COPY --from=builder --chown=nonroot:nonroot /src/webroot /app/webroot
+COPY --from=builder --chown=nonroot:nonroot /out/templates /app/templates
+COPY --from=builder --chown=nonroot:nonroot /out/webroot /app/webroot
 
 ENV PORT=%s
 ENV DEBUG=false

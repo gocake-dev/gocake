@@ -113,7 +113,10 @@ func TestInitTargetContents(t *testing.T) {
 		for _, want := range []string{
 			"FROM golang:1.27 AS builder",
 			"CGO_ENABLED=0",
+			"mkdir -p /out/templates /out/webroot",
 			"FROM gcr.io/distroless/static-debian12:nonroot",
+			"COPY --from=builder --chown=nonroot:nonroot /out/templates /app/templates",
+			"COPY --from=builder --chown=nonroot:nonroot /out/webroot /app/webroot",
 			"EXPOSE 9090",
 			"USER nonroot:nonroot",
 			`CMD ["/app/app", "server", "-H", "0.0.0.0", "-p", "9090"]`,
