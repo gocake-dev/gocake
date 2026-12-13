@@ -74,3 +74,75 @@ func NewDBPollHub(ctx context.Context, conn *database.Connection) (*realtime.Hub
 	}
 	return realtime.NewHub(realtime.WithBroker(broker)), nil
 }
+
+// ChatMessage is a typed JSON payload exchanged over a room WebSocket.
+type ChatMessage struct {
+	Author string `json:"author"`
+	Body   string `json:"body"`
+}
+
+// ServeRoomWebSocket upgrades an HTTP request to a WebSocket for roomID,
+// enforcing an explicit Origin allowlist, a 64 KiB read limit, and ping/pong
+// keepalives while bridging Hub broadcasts and incoming JSON messages.
+func ServeRoomWebSocket(
+	hub *realtime.Hub,
+	req *cakehttp.ServerRequest,
+	roomID string,
+	allowedOrigins []string,
+) (*cakehttp.Response, error) {
+	resp := cakehttp.NewResponse()
+	opts := realtime.WebSocketOptions{
+		AllowedOrigins:  allowedOrigins,
+		MaxMessageBytes: 64 * 1024,
+		WriteTimeout:    10 * time.Second,
+		PingInterval:    30 * time.Second,
+		PongTimeout:     10 * time.Second,
+	}
+	topic := "rooms:" + roomID
+	err := hub.ServeWebSocket(req, resp, opts, func(ctx context.Context, conn *realtime.Conn) error {
+		ch, unsub, err := conn.Subscribe(topic)
+		if err != nil {
+			return err
+		}
+		defer unsub()
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case ev, ok := <-ch:
+					if !ok {
+						return
+					}
+					if err := conn.WriteJSON(ctx, ev); err != nil {
+						return
+					}
+				}
+			}
+		}()
+		defer func() {
+			_ = conn.Close(realtime.StatusNormalClosure, "")
+			<-done
+		}()
+
+		for {
+			var msg ChatMessage
+			if err := conn.ReadJSON(ctx, &msg); err != nil {
+				return err
+			}
+			if err := conn.Publish(ctx, topic, realtime.Event{
+				Name: "chat.message",
+				Data: msg,
+			}); err != nil {
+				return err
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}

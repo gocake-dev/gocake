@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
 	"github.com/gocake-dev/gocake/cakehttp"
 	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/internal/testdb"
@@ -22,6 +25,9 @@ type sseApp struct {
 func (a *sseApp) Middleware(q *cakehttp.MiddlewareQueue) *cakehttp.MiddlewareQueue { return q }
 
 func (a *sseApp) Handle(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
+	if req.Path() == "/ws" {
+		return ServeRoomWebSocket(a.hub, req, "42", []string{"https://app.example.com"})
+	}
 	return StreamArticleComments(a.hub, req, "42", func(_ context.Context, lastID string) ([]realtime.Event, error) {
 		if lastID == "evt-0" {
 			return []realtime.Event{{ID: "evt-1", Name: "comment.created", Data: "missed"}}, nil
@@ -79,6 +85,35 @@ func TestRealtimeSamples(t *testing.T) {
 	if !strings.Contains(out, "retry: 3000") || !strings.Contains(out, "id: evt-1") || !strings.Contains(out, "id: evt-2") {
 		t.Fatalf("unexpected SSE stream output:\n%s", out)
 	}
+
+	// WebSocket sample: reject disallowed Origin with 403, then exchange typed JSON over allowed Origin.
+	_, wsRejectedResp, wsRejectErr := websocket.Dial(ctx, "ws://"+addr+"/ws", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {"https://evil.example.com"}},
+	})
+	if wsRejectErr == nil || wsRejectedResp == nil || wsRejectedResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for disallowed WebSocket origin, got resp=%v err=%v", wsRejectedResp, wsRejectErr)
+	}
+
+	wsConn, _, err := websocket.Dial(ctx, "ws://"+addr+"/ws", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {"https://app.example.com"}},
+	})
+	if err != nil {
+		t.Fatalf("WebSocket dial: %v", err)
+	}
+	if err := wsjson.Write(ctx, wsConn, ChatMessage{Author: "Ada", Body: "hi ws"}); err != nil {
+		_ = wsConn.CloseNow()
+		t.Fatalf("wsjson.Write: %v", err)
+	}
+	var wsEv realtime.Event
+	if err := wsjson.Read(ctx, wsConn, &wsEv); err != nil {
+		_ = wsConn.CloseNow()
+		t.Fatalf("wsjson.Read: %v", err)
+	}
+	if wsEv.Name != "chat.message" {
+		_ = wsConn.CloseNow()
+		t.Fatalf("unexpected WebSocket event: %+v", wsEv)
+	}
+	_ = wsConn.Close(websocket.StatusNormalClosure, "done")
 
 	// PostgresBroker sample across two independent Hub instances.
 	pgDSN := testdb.New(t, "postgres")
