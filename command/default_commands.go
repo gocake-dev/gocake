@@ -15,7 +15,7 @@ import (
 //   - server, dev (when app != nil)
 //   - routes (when routes != nil)
 //   - migrations migrate, migrations status, migrations rollback (when migrationSource != nil)
-//   - migrations create and all bake * commands
+//   - migrations create, deploy check, deploy init, deploy run, and all bake * commands
 func AddDefaultCommands(
 	c *console.CommandCollection,
 	app cakehttp.Application,
@@ -36,6 +36,9 @@ func AddDefaultCommands(
 			Add("migrations status", migrations.NewStatusCommand(migrationSource)).
 			Add("migrations rollback", migrations.NewRollbackCommand(migrationSource))
 	}
-	c.Add("migrations create", bake.NewMigrationCommand())
+	c.Add("migrations create", bake.NewMigrationCommand()).
+		Add("deploy check", NewDeployCheckCommand(migrationSource)).
+		Add("deploy init", NewDeployInitCommand()).
+		Add("deploy run", NewDeployRunCommand(migrationSource))
 	return bake.AddCommands(c)
 }
