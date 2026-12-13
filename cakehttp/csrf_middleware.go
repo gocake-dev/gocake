@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -78,10 +79,62 @@ type CsrfProtectionMiddleware struct {
 // Secure cookie with Path "/" and no Domain.
 const hostCookiePrefix = "__Host-"
 
+// DevCookieSuffixEnv is the environment variable used by `cake dev` to isolate
+// CSRF and session cookie names across parallel worktrees on localhost.
+const DevCookieSuffixEnv = "GOCAKE_DEV_COOKIE_SUFFIX"
+
+// sanitizeCookieSuffix restricts a cookie suffix to valid, predictable token
+// characters ([A-Za-z0-9_-]) capped at 48 bytes.
+func sanitizeCookieSuffix(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if isAlphaNum || c == '-' || c == '_' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	clean := strings.Trim(b.String(), "_-")
+	if len(clean) > 48 {
+		clean = strings.TrimRight(clean[:48], "_-")
+	}
+	return clean
+}
+
+// WithDevCookieSuffix returns a copy of c with CookieName suffixed by
+// "_<suffix>" when suffix is non-empty, preventing localhost CSRF cookie
+// collisions across parallel worktrees.
+func (c CsrfConfig) WithDevCookieSuffix(suffix string) CsrfConfig {
+	clean := sanitizeCookieSuffix(suffix)
+	if clean == "" {
+		return c
+	}
+	base := c.CookieName
+	if base == "" {
+		base = "csrfToken"
+	}
+	tag := "_" + clean
+	if !strings.HasSuffix(base, tag) {
+		c.CookieName = base + tag
+	}
+	return c
+}
+
+// DevCsrfConfig returns c isolated with the GOCAKE_DEV_COOKIE_SUFFIX
+// environment variable when set.
+func DevCsrfConfig(c CsrfConfig) CsrfConfig {
+	return c.WithDevCookieSuffix(os.Getenv(DevCookieSuffixEnv))
+}
+
 // NewCsrfProtectionMiddleware returns the middleware for config.
 func NewCsrfProtectionMiddleware(config CsrfConfig) *CsrfProtectionMiddleware {
 	if config.CookieName == "" {
 		config.CookieName = "csrfToken"
+		if suffix := os.Getenv(DevCookieSuffixEnv); suffix != "" {
+			config = config.WithDevCookieSuffix(suffix)
+		}
 	}
 	if strings.HasPrefix(config.CookieName, hostCookiePrefix) {
 		config.HostPrefix = true

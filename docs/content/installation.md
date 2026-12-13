@@ -22,6 +22,28 @@ take a minute, most of it spent downloading and compiling.
   images without `/usr/share/zoneinfo` because `database` and `i18n` embed
   Go's standard library `time/tzdata` package.
 
+## Quick start with `gocake new`
+
+To scaffold a complete, runnable GoCake application in one step (including
+`application.go`, `cmd/cake/main.go`, `config/routes.go`, `migrations/`,
+`controller/`, `templates/`, `AGENTS.md`, and an integration test), run the
+scaffolder (`github.com/gocake-dev/gocake/cmd/gocake`):
+
+<!-- docscheck: skip -->
+```shell
+go run github.com/gocake-dev/gocake/cmd/gocake new myapp
+cd myapp
+go mod tidy
+go run ./cmd/cake migrations migrate
+go run ./cmd/cake inspect --summary
+go run ./cmd/cake dev
+```
+
+`cake dev` watches `.go`, `.html`, `.tmpl`, `.css`, and `.js` files for hot
+reloading, picks the next free port automatically if `8765` is busy, writes
+`tmp/dev-server.json`, and isolates SQLite databases, dev salts, and cookies per
+worktree. Continue below if you prefer building the minimal application by hand.
+
 ## Creating the module
 
 A gocake application is an ordinary Go module that imports the framework.

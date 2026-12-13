@@ -195,6 +195,9 @@ func ServerConfigFromEnv(lookup func(string) (string, bool)) (ServerConfig, erro
 	if v, ok := lookup("APP_BASE_PATH"); ok && v != "" {
 		c.BasePath = v
 	}
+	if v, ok := lookup(DevCookieSuffixEnv); ok && v != "" {
+		c.Session = c.Session.WithDevCookieSuffix(v)
+	}
 	return c.withDefaults(), nil
 }
 

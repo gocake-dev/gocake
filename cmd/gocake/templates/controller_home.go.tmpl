@@ -1,0 +1,20 @@
+// Package controller contains [[.AppName]]'s HTTP controllers.
+package controller
+
+import (
+	"context"
+
+	"github.com/gocake-dev/gocake/controller"
+)
+
+// HomeController serves the landing page.
+type HomeController struct {
+	controller.BaseController
+	AppName string
+}
+
+// Index renders templates/Home/index.html.
+func (c *HomeController) Index(_ context.Context) error {
+	c.Set("appName", c.AppName)
+	return nil
+}

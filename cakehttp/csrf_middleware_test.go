@@ -432,3 +432,45 @@ func TestCsrfHostPrefix(t *testing.T) {
 	_, err = m.Process(csrfRequest(t, "POST", post, map[string]string{"csrfToken": token}, nil), &capture{})
 	mustForbid(t, err)
 }
+
+func TestDevCookieSuffixIsolation(t *testing.T) {
+	t.Setenv(cakehttp.DevCookieSuffixEnv, "wt-14/branch")
+
+	cfg := cakehttp.DevCsrfConfig(cakehttp.CsrfConfig{HTTPOnly: true})
+	if cfg.CookieName != "csrfToken_wt-14_branch" {
+		t.Fatalf("DevCsrfConfig CookieName = %q", cfg.CookieName)
+	}
+	// Calling WithDevCookieSuffix twice with the same suffix is idempotent.
+	if again := cfg.WithDevCookieSuffix("wt-14/branch"); again.CookieName != cfg.CookieName {
+		t.Fatalf("expected idempotent cookie suffix, got %q", again.CookieName)
+	}
+
+	// NewCsrfProtectionMiddleware automatically applies GOCAKE_DEV_COOKIE_SUFFIX when CookieName is empty.
+	m := cakehttp.NewCsrfProtectionMiddleware(cakehttp.CsrfConfig{})
+	resp, err := m.Process(csrfRequest(t, "GET", nil, nil, nil), &capture{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Cookie("csrfToken_wt-14_branch") == nil {
+		t.Fatalf("expected isolated CSRF cookie, got %v", resp.Cookies())
+	}
+
+	srvCfg, err := cakehttp.ServerConfigFromEnv(func(k string) (string, bool) {
+		if k == cakehttp.DevCookieSuffixEnv {
+			return "wt-14/branch", true
+		}
+		return "", false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srvCfg.Session.Cookie != "CAKEPHP_wt-14_branch" {
+		t.Fatalf("Session.Cookie = %q", srvCfg.Session.Cookie)
+	}
+
+	handler := &capture{}
+	baseApp := cakehttp.NewBaseApplication("", nil, handler)
+	if baseApp.Handler() != handler {
+		t.Fatal("BaseApplication.Handler() did not return configured handler")
+	}
+}

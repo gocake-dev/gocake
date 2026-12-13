@@ -1,0 +1,33 @@
+# [[.AppName]]
+
+A GoCake web & JSON API application.
+
+## Project Layout
+
+- `application.go`: Application bootstrap, DI wiring, middleware pipeline, and CLI commands (`command.AddDefaultCommands`)
+- `cmd/cake/main.go`: CLI entrypoint (`go run ./cmd/cake ...`)
+- `config/routes.go`: HTTP routes and scoped middleware (`csrf`)
+- `migrations/`: Versioned schema migrations (`migrations.Source()`)
+- `model/`: ORM entities and tables (`*orm.Table[E]`)
+- `controller/`: HTTP controllers (action controllers and `*scaffold.Scaffold[E]` controllers)
+- `templates/`: Go `html/template` layouts and action templates (Bootstrap 5)
+- `webroot/`: Static assets served from `/` (e.g. `webroot/css/style.css`)
+
+## Common Commands
+
+```bash
+go run ./cmd/cake dev               # Hot-reloading dev server with worktree isolation & auto-port
+go run ./cmd/cake inspect --summary # Compact app topology (plugins, routes, controllers, scaffolds, migrations)
+go run ./cmd/cake inspect --json    # Machine-readable JSON topology report
+go run ./cmd/cake routes            # Route table & collision check
+go run ./cmd/cake migrations migrate
+go test ./...
+```
+
+## GoCake Anti-Reinvention Rules
+
+1. **Use `scaffold.Scaffold[E]` before writing custom CRUD**: Embed `*scaffold.Scaffold[E]` (or `scaffold.NewAPI[E]` for JSON APIs) and configure `ScopeQuery`, `Authorize`, `BeforeMarshal`, `AfterSave`, `AssociationOptions`, and `Filters` instead of hand-writing boilerplate Index/View/Add/Edit/Delete actions or templates. Override individual actions or templates only where custom behavior is needed.
+2. **Use `authentication` presets instead of custom auth middleware**: Use `authentication.NewWebProvider`, `authentication.NewBearerProvider`, `authentication.NewPrefixRouterProvider`, and `authorization.DefaultUnauthorizedHandler` rather than building custom session/token middleware.
+3. **Use `cake inspect` and `cake routes` before guessing topology**: Run `go run ./cmd/cake inspect --summary` (or `--json`) and `go run ./cmd/cake routes check <url>` to verify routes, collisions, controllers, scaffold hooks, and pending migrations.
+4. **Use `migrations` and `cake bake`**: Add schema changes in `migrations/` (`go run ./cmd/cake migrations create <Name>`) and generate code with `go run ./cmd/cake bake all <Table>` when graduating from scaffolds.
+5. **Preserve worktree dev isolation**: Use `go run ./cmd/cake dev` for local development (writes `tmp/dev-server.json`, isolates `DATABASE_URL`, `tmp/security-salt`, and `GOCAKE_DEV_COOKIE_SUFFIX`). Keep `utility.LoadOrCreateDevSalt("tmp/security-salt")` and `cakehttp.DevCsrfConfig(...)` in app wiring rather than hardcoding secrets or cookie names.

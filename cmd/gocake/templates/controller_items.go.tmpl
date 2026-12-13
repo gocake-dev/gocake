@@ -1,0 +1,19 @@
+package controller
+
+import (
+	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/scaffold"
+
+	"[[.Module]]/model"
+)
+
+// ItemsController provides dynamic HTML + JSON CRUD for items via scaffold.Scaffold.
+type ItemsController struct {
+	controller.BaseController
+	*scaffold.Scaffold[model.Item]
+}
+
+// NewItemsController constructs the scaffolded Items controller.
+func NewItemsController(items *model.ItemsTable) *ItemsController {
+	return &ItemsController{Scaffold: scaffold.New(items.Table)}
+}

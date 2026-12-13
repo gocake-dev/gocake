@@ -98,6 +98,9 @@ func NewBaseApplication(configDir string, em *event.Manager, handler Handler) *B
 // ConfigDir returns the normalized configuration directory path.
 func (a *BaseApplication) ConfigDir() string { return a.configDir }
 
+// Handler returns the fallback request handler configured on the application.
+func (a *BaseApplication) Handler() Handler { return a.handler }
+
 // SetMiddlewareHook sets the callback invoked by Middleware.
 func (a *BaseApplication) SetMiddlewareHook(fn func(*MiddlewareQueue) *MiddlewareQueue) *BaseApplication {
 	a.middlewareFn = fn

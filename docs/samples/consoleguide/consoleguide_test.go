@@ -19,4 +19,11 @@ func TestConsoleGuideSamples(t *testing.T) {
 	if got := strings.Join(out.Messages(), "\n"); !strings.Contains(got, "Hello, Ada!") {
 		t.Fatalf("output = %q", got)
 	}
+	if DevCSRFMiddleware() == nil {
+		t.Fatal("expected non-nil DevCSRFMiddleware")
+	}
+	reg := RegisterDefaultCommands(console.NewCommandCollection(), nil, nil, nil)
+	if !reg.Has("inspect") || !reg.Has("greet") {
+		t.Fatalf("unexpected registered commands: %v", reg.Keys())
+	}
 }

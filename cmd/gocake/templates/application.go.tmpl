@@ -1,0 +1,138 @@
+// Package app wires [[.AppName]]'s routes, controllers, middleware,
+// migrations, and CLI commands.
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/gocake-dev/gocake/cakeerror"
+	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/command"
+	"github.com/gocake-dev/gocake/console"
+	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/datasource"
+	"github.com/gocake-dev/gocake/routing"
+	"github.com/gocake-dev/gocake/utility"
+	"github.com/gocake-dev/gocake/view"
+
+	"[[.Module]]/config"
+	appcontroller "[[.Module]]/controller"
+	appmigrations "[[.Module]]/migrations"
+	"[[.Module]]/model"
+
+	// Register SQLite, MySQL, and PostgreSQL database drivers.
+	_ "github.com/gocake-dev/gocake/database"
+)
+
+// Application is the [[.AppName]] GoCake application.
+type Application struct {
+	routes      *routing.RouteCollection
+	controllers *controller.Factory
+	templates   *view.Templates
+	webroot     *os.Root
+	debug       bool
+}
+
+// New constructs the application, connecting routes, tables, and controllers.
+func New() *Application {
+	routes := routing.NewRouteCollection()
+	config.Routes(routing.NewRouteBuilder(routes, "/", nil))
+
+	debug := os.Getenv("DEBUG") == "true"
+	templates := view.NewTemplates(os.DirFS("templates"), debug).
+		UseTemplateSet(view.TemplateSetBootstrap)
+
+	items := model.NewItemsTable()
+	controllers := controller.NewFactory().
+		SetTemplates(templates).
+		Register("Home", func() controller.Controller {
+			return &appcontroller.HomeController{AppName: "[[.AppName]]"}
+		}).
+		Register("Items", func() controller.Controller {
+			return appcontroller.NewItemsController(items)
+		})
+
+	return &Application{
+		routes:      routes,
+		controllers: controllers,
+		templates:   templates,
+		debug:       debug,
+	}
+}
+
+// RouteCollection returns the application's route collection for console tooling.
+func (a *Application) RouteCollection() *routing.RouteCollection {
+	return a.routes
+}
+
+// ControllerFactory returns the application's controller factory for `cake inspect`.
+func (a *Application) ControllerFactory() *controller.Factory {
+	return a.controllers
+}
+
+// Bootstrap opens webroot/, loads or creates a persistent local dev salt, and
+// configures the default database connection from DATABASE_URL (defaulting to
+// tmp/dev.sqlite).
+func (a *Application) Bootstrap(_ context.Context) error {
+	webroot, err := os.OpenRoot("webroot")
+	if err != nil {
+		return fmt.Errorf("webroot: %w", err)
+	}
+	a.webroot = webroot
+
+	salt, err := utility.LoadOrCreateDevSalt("tmp/security-salt")
+	if err != nil {
+		return fmt.Errorf("security salt: %w", err)
+	}
+	utility.SetSalt(salt)
+
+	if err := routing.SetFullBaseURL(os.Getenv("APP_BASE_URL")); err != nil {
+		return fmt.Errorf("APP_BASE_URL: %w", err)
+	}
+
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		tmpDir, err := filepath.Abs("tmp")
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(tmpDir, 0o750); err != nil {
+			return err
+		}
+		dsn = "sqlite:///" + filepath.Join(tmpDir, "dev.sqlite")
+	}
+	cfg, err := datasource.ParseDSN(dsn)
+	if err != nil {
+		return fmt.Errorf("DATABASE_URL: %w", err)
+	}
+	return datasource.SetConfig("default", cfg)
+}
+
+// Console registers the application's default CLI commands.
+func (a *Application) Console(commands *console.CommandCollection) *console.CommandCollection {
+	return command.AddDefaultCommands(commands, a, a.routes, appmigrations.Source())
+}
+
+// Middleware configures security headers, error rendering, static assets,
+// routing, and request body parsing.
+func (a *Application) Middleware(queue *cakehttp.MiddlewareQueue) *cakehttp.MiddlewareQueue {
+	return queue.Add(
+		cakehttp.NewSecurityHeadersMiddleware().
+			NoSniff().
+			SetXFrameOptions(cakehttp.FrameSameOrigin, "").
+			SetReferrerPolicy(cakehttp.ReferrerStrictOriginWhenCrossOrigin),
+		cakeerror.NewMiddleware(cakeerror.Config{Templates: a.templates, Debug: a.debug}),
+		routing.NewAssetMiddleware(view.Assets(), routing.AssetOptions{CacheTime: view.AssetCacheTime}),
+		routing.NewAssetMiddleware(a.webroot.FS(), routing.AssetOptions{}),
+		routing.NewRoutingMiddleware(a.routes),
+		cakehttp.NewBodyParserMiddleware(cakehttp.BodyParserConfig{}),
+	)
+}
+
+// Handle dispatches a routed request to its controller.
+func (a *Application) Handle(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
+	return a.controllers.Handle(req)
+}

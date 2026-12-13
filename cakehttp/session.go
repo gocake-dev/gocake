@@ -60,6 +60,25 @@ func (c SessionConfig) WithDefaults() SessionConfig {
 	return c
 }
 
+// WithDevCookieSuffix returns a copy of c with Cookie suffixed by "_<suffix>"
+// when suffix is non-empty, isolating localhost dev session cookies across
+// parallel worktrees.
+func (c SessionConfig) WithDevCookieSuffix(suffix string) SessionConfig {
+	clean := sanitizeCookieSuffix(suffix)
+	if clean == "" {
+		return c
+	}
+	base := c.Cookie
+	if base == "" {
+		base = DefaultSessionCookie
+	}
+	tag := "_" + clean
+	if !strings.HasSuffix(base, tag) {
+		c.Cookie = base + tag
+	}
+	return c
+}
+
 // withFieldDefaults is WithDefaults without the handler, which a Session
 // makes only when it reaches the store (see Session.store).
 func (c SessionConfig) withFieldDefaults() SessionConfig {

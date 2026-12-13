@@ -1,0 +1,237 @@
+// Command gocake scaffolds new GoCake applications (`gocake new <app-name>`).
+//
+//	go run github.com/gocake-dev/gocake/cmd/gocake new myapp
+package main
+
+import (
+	"bytes"
+	"embed"
+	"errors"
+	"fmt"
+	"go/format"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/template"
+
+	"github.com/gocake-dev/gocake/core"
+)
+
+//go:embed templates/*.tmpl
+var templateFS embed.FS
+
+type appTemplateData struct {
+	AppName       string
+	Module        string
+	GoCakeVersion string
+}
+
+type fileMapping struct {
+	tmpl string
+	dest string
+}
+
+var generatedFiles = []fileMapping{
+	{"templates/go.mod.tmpl", "go.mod"},
+	{"templates/gitignore.tmpl", ".gitignore"},
+	{"templates/AGENTS.md.tmpl", "AGENTS.md"},
+	{"templates/application.go.tmpl", "application.go"},
+	{"templates/application_test.go.tmpl", "application_test.go"},
+	{"templates/cmd_cake_main.go.tmpl", "cmd/cake/main.go"},
+	{"templates/config_routes.go.tmpl", "config/routes.go"},
+	{"templates/migrations_migrations.go.tmpl", "migrations/migrations.go"},
+	{"templates/migrations_create_items.go.tmpl", "migrations/20260101000000_create_items.go"},
+	{"templates/model_item.go.tmpl", "model/item.go"},
+	{"templates/controller_home.go.tmpl", "controller/home_controller.go"},
+	{"templates/controller_items.go.tmpl", "controller/items_controller.go"},
+	{"templates/templates_layout_default.html.tmpl", "templates/layout/default.html"},
+	{"templates/templates_home_index.html.tmpl", "templates/Home/index.html"},
+	{"templates/webroot_css_style.css.tmpl", "webroot/css/style.css"},
+}
+
+type newOptions struct {
+	targetDir string
+	module    string
+	force     bool
+}
+
+func run(argv []string, stdout, stderr io.Writer) int {
+	if len(argv) < 2 {
+		printUsage(stderr)
+		return 2
+	}
+	switch argv[1] {
+	case "help", "--help", "-h":
+		printUsage(stdout)
+		return 0
+	case "version", "--version", "-v":
+		_, _ = fmt.Fprintln(stdout, core.Version())
+		return 0
+	case "new":
+		opts, showHelp, err := parseNewArgs(argv[2:])
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
+			return 1
+		}
+		if showHelp {
+			printNewUsage(stdout)
+			return 0
+		}
+		data, err := generateApp(opts)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "Created GoCake application %q (module %s) in %s\n", data.AppName, data.Module, opts.targetDir)
+		_, _ = fmt.Fprintf(stdout, "Next steps:\n  cd %s\n  go mod tidy\n  go run ./cmd/cake dev\n  go run ./cmd/cake inspect --summary\n", opts.targetDir)
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "Unknown command %q\n\n", argv[1])
+		printUsage(stderr)
+		return 2
+	}
+}
+
+func parseNewArgs(args []string) (newOptions, bool, error) {
+	var opts newOptions
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+		switch {
+		case arg == "-h" || arg == "--help":
+			return opts, true, nil
+		case arg == "--force" || arg == "-f":
+			opts.force = true
+		case strings.HasPrefix(arg, "--module="):
+			opts.module = strings.TrimPrefix(arg, "--module=")
+		case arg == "--module" || arg == "-m":
+			if len(args) == 0 {
+				return opts, false, fmt.Errorf("%s requires a value", arg)
+			}
+			opts.module = args[0]
+			args = args[1:]
+		case strings.HasPrefix(arg, "-"):
+			return opts, false, fmt.Errorf("unknown flag %q", arg)
+		default:
+			if opts.targetDir != "" {
+				return opts, false, fmt.Errorf("unexpected extra argument %q", arg)
+			}
+			opts.targetDir = arg
+		}
+	}
+	if opts.targetDir == "" {
+		return opts, false, errors.New("missing <app-name> argument (usage: gocake new <app-name>)")
+	}
+	return opts, false, nil
+}
+
+func generateApp(opts newOptions) (appTemplateData, error) {
+	cleanDir := filepath.Clean(opts.targetDir)
+	appName := filepath.Base(cleanDir)
+	if appName == "." || appName == ".." || appName == string(filepath.Separator) || appName == "" {
+		return appTemplateData{}, fmt.Errorf("invalid application directory %q", opts.targetDir)
+	}
+
+	module := strings.TrimSpace(opts.module)
+	if module == "" {
+		if !filepath.IsAbs(opts.targetDir) && !strings.HasPrefix(opts.targetDir, ".") && !strings.ContainsRune(opts.targetDir, '\\') {
+			module = filepath.ToSlash(cleanDir)
+		} else {
+			module = appName
+		}
+	}
+	if strings.ContainsAny(module, " \t\r\n") {
+		return appTemplateData{}, fmt.Errorf("invalid Go module path %q", module)
+	}
+
+	if err := prepareTargetDir(cleanDir, opts.force); err != nil {
+		return appTemplateData{}, err
+	}
+
+	ver := core.Version()
+	if ver == "" || ver == core.UnknownVersion || !strings.HasPrefix(ver, "v") {
+		ver = "v0.0.0"
+	}
+
+	data := appTemplateData{
+		AppName:       appName,
+		Module:        module,
+		GoCakeVersion: ver,
+	}
+
+	for _, fm := range generatedFiles {
+		raw, err := templateFS.ReadFile(fm.tmpl)
+		if err != nil {
+			return data, fmt.Errorf("reading template %s: %w", fm.tmpl, err)
+		}
+		tmpl, err := template.New(fm.tmpl).Delims("[[", "]]").Parse(string(raw))
+		if err != nil {
+			return data, fmt.Errorf("parsing template %s: %w", fm.tmpl, err)
+		}
+		var buf bytes.Buffer
+		if err := tmpl.Execute(&buf, data); err != nil {
+			return data, fmt.Errorf("rendering template %s: %w", fm.tmpl, err)
+		}
+		content := buf.Bytes()
+		if strings.HasSuffix(fm.dest, ".go") {
+			formatted, err := format.Source(content)
+			if err != nil {
+				return data, fmt.Errorf("formatting %s: %w", fm.dest, err)
+			}
+			content = formatted
+		}
+
+		outPath := filepath.Join(cleanDir, filepath.FromSlash(fm.dest))
+		if err := os.MkdirAll(filepath.Dir(outPath), 0o750); err != nil {
+			return data, err
+		}
+		if err := os.WriteFile(outPath, content, 0o600); err != nil {
+			return data, err
+		}
+	}
+	return data, nil
+}
+
+func prepareTargetDir(dir string, force bool) error {
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return os.MkdirAll(dir, 0o750)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%q exists and is not a directory", dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) > 0 && !force {
+		return fmt.Errorf("directory %q already exists and is not empty (pass --force to overwrite)", dir)
+	}
+	return nil
+}
+
+func printUsage(w io.Writer) {
+	_, _ = fmt.Fprintln(w, "gocake scaffolds and manages GoCake applications.")
+	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w, "Usage:")
+	_, _ = fmt.Fprintln(w, "  gocake new <app-name> [--module <path>] [--force]")
+	_, _ = fmt.Fprintln(w, "  gocake version")
+	_, _ = fmt.Fprintln(w, "  gocake help")
+}
+
+func printNewUsage(w io.Writer) {
+	_, _ = fmt.Fprintln(w, "Usage:")
+	_, _ = fmt.Fprintln(w, "  gocake new <app-name> [--module <path>] [--force]")
+	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w, "Flags:")
+	_, _ = fmt.Fprintln(w, "  -m, --module string   Go module path for go.mod (defaults to <app-name>)")
+	_, _ = fmt.Fprintln(w, "  -f, --force           Overwrite files in an existing non-empty directory")
+}
+
+func main() {
+	os.Exit(run(os.Args, os.Stdout, os.Stderr))
+}

@@ -1,0 +1,92 @@
+package app_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/command"
+	"github.com/gocake-dev/gocake/console"
+	"github.com/gocake-dev/gocake/console/consoletest"
+	"github.com/gocake-dev/gocake/datasource"
+
+	app "[[.Module]]"
+)
+
+func TestApplicationEndToEnd(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.sqlite")
+	t.Setenv("DATABASE_URL", "sqlite:///"+dbPath)
+	t.Setenv("SECURITY_SALT", "test-salt-at-least-32-characters-long-for-hmac")
+	t.Cleanup(func() { datasource.Drop("default") })
+
+	a := app.New()
+	runCLI := func(args ...string) string {
+		t.Helper()
+		datasource.Drop("default")
+		out := consoletest.NewStubOutput()
+		errOut := consoletest.NewStubOutput()
+		cio := console.NewConsoleIo(out, errOut, nil)
+		code, err := console.NewCommandRunner(a, "cake").Run(context.Background(), append([]string{"cake"}, args...), cio)
+		if err != nil || code != console.CodeSuccess {
+			t.Fatalf("cake %s: code=%d err=%v out=%s errOut=%s", strings.Join(args, " "), code, err, out.Output(), errOut.Output())
+		}
+		return out.Output()
+	}
+
+	if out := runCLI("migrations", "migrate"); !strings.Contains(out, "CreateItems:") || !strings.Contains(out, "migrated") {
+		t.Fatalf("unexpected migrate output:\n%s", out)
+	}
+	if out := runCLI("routes"); !strings.Contains(out, "/items") {
+		t.Fatalf("unexpected routes output:\n%s", out)
+	}
+	inspectJSON := runCLI("inspect", "--json")
+	var report command.InspectReport
+	if err := json.Unmarshal([]byte(inspectJSON), &report); err != nil {
+		t.Fatalf("inspect --json invalid: %v\n%s", err, inspectJSON)
+	}
+	if !report.Migrations.DBReachable || len(report.Migrations.Applied) != 1 || len(report.Controllers) != 2 {
+		t.Fatalf("unexpected inspect report: %+v", report)
+	}
+	if out := runCLI("inspect", "--summary"); !strings.Contains(out, "Items") || len(out) > 4500 {
+		t.Fatalf("unexpected inspect --summary:\n%s", out)
+	}
+
+	datasource.Drop("default")
+	if err := a.Bootstrap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(cakehttp.NewServer(a, cakehttp.ServerConfig{}, slog.New(slog.DiscardHandler)))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "[[.AppName]]") {
+		t.Fatalf("GET /: status=%d body=%s", resp.StatusCode, body)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/items", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "application/json")
+	apiResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiBody, _ := io.ReadAll(apiResp.Body)
+	_ = apiResp.Body.Close()
+	if apiResp.StatusCode != http.StatusOK || !strings.Contains(string(apiBody), `"items"`) {
+		t.Fatalf("GET /items JSON: status=%d body=%s", apiResp.StatusCode, apiBody)
+	}
+}

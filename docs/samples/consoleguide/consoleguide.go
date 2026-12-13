@@ -46,9 +46,15 @@ func (App) Console(commands *console.CommandCollection) *console.CommandCollecti
 		Add("plugin loaded", command.NewPluginLoadedCommand(core.NewPluginCollection(nil)))
 }
 
-// RegisterDefaultCommands registers version, server, routes, migrations, and
-// all bake * commands alongside application commands in one call.
+// RegisterDefaultCommands registers version, inspect, server, dev, routes,
+// migrations, and all bake * commands alongside application commands in one call.
 func RegisterDefaultCommands(c *console.CommandCollection, app cakehttp.Application, routes *routing.RouteCollection, src *migrations.Source) *console.CommandCollection {
 	return command.AddDefaultCommands(c, app, routes, src).
 		Add("greet", &GreetCommand{})
+}
+
+// DevCSRFMiddleware builds CSRF protection that automatically isolates its
+// cookie name per worktree when running under `cake dev` (`GOCAKE_DEV_COOKIE_SUFFIX`).
+func DevCSRFMiddleware() cakehttp.Middleware {
+	return cakehttp.NewCsrfProtectionMiddleware(cakehttp.DevCsrfConfig(cakehttp.CsrfConfig{HTTPOnly: true}))
 }

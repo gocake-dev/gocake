@@ -24,7 +24,9 @@ func TestAddDefaultCommands(t *testing.T) {
 
 	expected := []string{
 		"version",
+		"inspect",
 		"server",
+		"dev",
 		"routes",
 		"migrations migrate",
 		"migrations status",
@@ -55,10 +57,10 @@ func TestAddDefaultCommands(t *testing.T) {
 
 	// Optional arguments (nil app/routes/migrationSource) are skipped gracefully.
 	minimal := command.AddDefaultCommands(console.NewCommandCollection(), nil, nil, nil)
-	if minimal.Has("server") || minimal.Has("routes") || minimal.Has("migrations migrate") {
+	if minimal.Has("server") || minimal.Has("dev") || minimal.Has("routes") || minimal.Has("migrations migrate") {
 		t.Errorf("expected nil optional commands to be omitted, got keys: %v", minimal.Keys())
 	}
-	if !minimal.Has("version") || !minimal.Has("bake model") {
-		t.Errorf("expected version and bake commands to be registered, got keys: %v", minimal.Keys())
+	if !minimal.Has("version") || !minimal.Has("inspect") || !minimal.Has("bake model") {
+		t.Errorf("expected version, inspect, and bake commands to be registered, got keys: %v", minimal.Keys())
 	}
 }

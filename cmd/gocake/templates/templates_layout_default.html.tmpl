@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>[[.AppName]]: {{fetch "title"}}</title>
+  <link rel="stylesheet" href="/bootstrap/5.3.9/bootstrap.min.css">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/bootstrap/5.3.9/bootstrap.bundle.min.js" defer></script>
+  <script src="/gocake/1/confirm.js" defer></script>
+</head>
+<body>
+  <nav class="navbar navbar-expand-md border-bottom mb-4" aria-label="Main">
+    <div class="container">
+      <a class="navbar-brand" href="/">[[.AppName]]</a>
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item"><a class="nav-link" href="/items">Items</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main class="container pb-4">
+    {{(flash).Render "flash"}}
+    {{fetch "content"}}
+  </main>
+</body>
+</html>
