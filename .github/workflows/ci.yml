@@ -23,6 +23,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "^1.27.0"
+          check-latest: true
           cache: true
 
       - name: Check gofmt
@@ -104,6 +105,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "^1.27.0"
+          check-latest: true
           cache: true
 
       - name: Run unit & integration tests (SQLite, PostgreSQL, MySQL, Redis, Memcached)
@@ -118,6 +120,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "^1.27.0"
+          check-latest: true
           cache: true
 
       - name: Run acceptance suites
@@ -133,6 +136,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "^1.27.0"
+          check-latest: true
           cache: true
 
       - name: Setup Hugo
