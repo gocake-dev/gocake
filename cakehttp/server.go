@@ -427,19 +427,83 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	for k, v := range resp.Header() {
-		h[k] = v
+		if strings.EqualFold(k, "Set-Cookie") {
+			continue
+		}
+		h[k] = slices.Clone(v)
+	}
+	for _, raw := range resp.Header().Values("Set-Cookie") {
+		h.Add("Set-Cookie", raw)
 	}
 	for _, c := range resp.Cookies() {
 		if v := cookieHeader(c); v != "" {
 			h.Add("Set-Cookie", v)
 		}
 	}
+	if resp.links != nil {
+		for _, link := range resp.links.Links() {
+			h.Add("Link", FormatLinkHeader(link))
+		}
+	}
+	if resp.DisableWriteTimeout() {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	}
+	if upgradeFn := resp.Upgrade(); upgradeFn != nil {
+		headerSent = true
+		streamCtx, cancelStream := s.streamContext(r.Context())
+		defer cancelStream()
+		defer func() { _ = resp.Close() }()
+		if err := upgradeFn(streamCtx, w, reqHTTP.WithContext(streamCtx)); err != nil {
+			s.logStreamError("error upgrading connection", r, streamCtx, err)
+		}
+		return
+	}
 	w.WriteHeader(resp.StatusCode())
 	headerSent = true
+	if streamFn := resp.StreamHandler(); streamFn != nil {
+		_ = http.NewResponseController(w).Flush()
+		streamCtx, cancelStream := s.streamContext(r.Context())
+		defer cancelStream()
+		defer func() { _ = resp.Close() }()
+		if err := streamFn(streamCtx, w); err != nil {
+			s.logStreamError("error streaming response", r, streamCtx, err)
+		}
+		return
+	}
+	if resp.DisableWriteTimeout() && resp.bodyStream != nil && resp.bodyStream.IsCallback() {
+		_ = http.NewResponseController(w).Flush()
+	}
 	if _, err := resp.WriteTo(w); err != nil {
 		// The status line is gone; all that is left is to log it.
 		s.logger.Error("error writing response", "method", r.Method, "path", r.URL.EscapedPath(), "error", err.Error())
 	}
+}
+
+type serverShutdownContextKey struct{}
+
+func (s *Server) streamContext(reqCtx context.Context) (context.Context, context.CancelFunc) {
+	streamCtx, cancel := context.WithCancel(reqCtx)
+	shutdownCtx, _ := reqCtx.Value(serverShutdownContextKey{}).(context.Context)
+	if shutdownCtx == nil {
+		return streamCtx, cancel
+	}
+	if shutdownCtx.Err() != nil {
+		cancel()
+		return streamCtx, cancel
+	}
+	stop := context.AfterFunc(shutdownCtx, cancel)
+	return streamCtx, func() {
+		stop()
+		cancel()
+	}
+}
+
+func (s *Server) logStreamError(msg string, r *http.Request, streamCtx context.Context, err error) {
+	if ctxErr := streamCtx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		s.logger.Debug("stream closed", "method", r.Method, "path", r.URL.EscapedPath(), "error", err.Error())
+		return
+	}
+	s.logger.Error(msg, "method", r.Method, "path", r.URL.EscapedPath(), "error", err.Error())
 }
 
 // runWithSession gives req the session its cookie names, runs the
@@ -547,6 +611,8 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, ready func(net
 	if err != nil {
 		return err
 	}
+	streamShutdownCtx, cancelStreams := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelStreams()
 	srv := &http.Server{
 		Handler:           s,
 		ReadHeaderTimeout: s.config.ReadHeaderTimeout,
@@ -555,7 +621,9 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, ready func(net
 		IdleTimeout:       s.config.IdleTimeout,
 		MaxHeaderBytes:    s.config.MaxHeaderBytes,
 		ErrorLog:          slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),
-		BaseContext:       func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
+		BaseContext: func(net.Listener) context.Context {
+			return context.WithValue(context.WithoutCancel(ctx), serverShutdownContextKey{}, streamShutdownCtx)
+		},
 	}
 	if ready != nil {
 		ready(l.Addr())
@@ -567,6 +635,7 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, ready func(net
 		return err
 	case <-ctx.Done():
 	}
+	cancelStreams()
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.config.ShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {

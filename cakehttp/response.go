@@ -2,6 +2,7 @@ package cakehttp
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,26 +13,35 @@ import (
 	"github.com/gocake-dev/gocake/utility"
 )
 
+// UpgradeFunc handles a post-middleware HTTP connection upgrade (such as
+// WebSockets) with the raw http.ResponseWriter and *http.Request after
+// response headers and cookies have been copied and the write deadline has
+// been cleared.
+type UpgradeFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request) error
+
 // Response is the response an action or middleware builds. CakePHP's
 // Response is immutable (withStatus returns a copy); in Go a response is
 // built in place, as with net/http's ResponseWriter, so the setters change
 // it.
 type Response struct {
-	status          int
-	reasonPhrase    string
-	protocol        string
-	charset         string
-	header          http.Header
-	body            bytes.Buffer
-	stream          io.Reader // a body read while it is written, after body
-	bodyStream      *Stream
-	cookies         []*http.Cookie
-	cakeCookies     *CookieCollection
-	links           *LinkProvider
-	cacheDirectives map[string]any
-	cacheOrder      []string
-	filePath        string
-	fileRange       *[2]int64
+	status              int
+	reasonPhrase        string
+	protocol            string
+	charset             string
+	header              http.Header
+	body                bytes.Buffer
+	stream              io.Reader // a body read while it is written, after body
+	bodyStream          *Stream
+	cookies             []*http.Cookie
+	cakeCookies         *CookieCollection
+	links               *LinkProvider
+	cacheDirectives     map[string]any
+	cacheOrder          []string
+	filePath            string
+	fileRange           *[2]int64
+	upgrade             UpgradeFunc
+	streamHandler       func(ctx context.Context, w http.ResponseWriter) error
+	disableWriteTimeout bool
 }
 
 // NewResponse returns an empty 200 response of type text/html in UTF-8,
@@ -209,11 +219,53 @@ func (r *Response) Write(p []byte) (int, error) { return r.body.Write(p) }
 // WriteString appends s to the body.
 func (r *Response) WriteString(s string) (int, error) { return r.body.WriteString(s) }
 
+// SetUpgrade attaches a post-middleware connection upgrade handoff fn and
+// returns r. When set, Server and ResponseEmitter copy response headers and
+// cookies, clear the write deadline, and invoke fn without calling WriteHeader.
+func (r *Response) SetUpgrade(fn UpgradeFunc) *Response {
+	r.upgrade = fn
+	return r
+}
+
+// Upgrade returns the connection upgrade handoff set by SetUpgrade or WithUpgrade.
+func (r *Response) Upgrade() UpgradeFunc { return r.upgrade }
+
+// SetStreamHandler attaches a post-middleware streaming callback fn and
+// returns r. When set, Server writes response headers and status, clears the
+// write deadline, flushes headers, and invokes fn with a context cancelled on
+// client disconnect or server shutdown.
+func (r *Response) SetStreamHandler(fn func(ctx context.Context, w http.ResponseWriter) error) *Response {
+	r.streamHandler = fn
+	return r
+}
+
+// StreamHandler returns the streaming callback set by SetStreamHandler or
+// WithStreamHandler.
+func (r *Response) StreamHandler() func(ctx context.Context, w http.ResponseWriter) error {
+	return r.streamHandler
+}
+
+// SetDisableWriteTimeout controls whether Server and ResponseEmitter clear
+// the underlying connection's write deadline before sending the response.
+func (r *Response) SetDisableWriteTimeout(disable bool) *Response {
+	r.disableWriteTimeout = disable
+	return r
+}
+
+// DisableWriteTimeout reports whether the write deadline should be cleared
+// before sending or handing off the response. It returns true when enabled via
+// SetDisableWriteTimeout or WithDisableWriteTimeout, or when an upgrade or
+// stream handler is attached.
+func (r *Response) DisableWriteTimeout() bool {
+	return r.disableWriteTimeout || r.upgrade != nil || r.streamHandler != nil
+}
+
 // SetBody replaces the body with s.
 func (r *Response) SetBody(s string) *Response {
 	_ = r.Close() // the body is replaced or the write already failed; a close error adds nothing
 	r.body.Reset()
 	r.body.WriteString(s)
+	r.bodyStream = nil
 	return r
 }
 
@@ -225,6 +277,7 @@ func (r *Response) SetBodyStream(stream io.Reader) *Response {
 	_ = r.Close() // the body is replaced or the write already failed; a close error adds nothing
 	r.body.Reset()
 	r.stream = stream
+	r.bodyStream = nil
 	return r
 }
 
@@ -236,13 +289,26 @@ func (r *Response) Body() []byte { return r.body.Bytes() }
 // it closes. It is how the Server sends a response, and a response is
 // written once.
 func (r *Response) WriteTo(w io.Writer) (int64, error) {
-	n, err := w.Write(r.body.Bytes())
-	written := int64(n)
-	if err != nil || r.stream == nil {
-		_ = r.Close() // the body is replaced or the write already failed; a close error adds nothing
-		return written, err
+	var written int64
+	if r.body.Len() > 0 {
+		n, err := w.Write(r.body.Bytes())
+		written = int64(n)
+		if err != nil || r.stream == nil {
+			_ = r.Close() // the body is replaced or the write already failed; a close error adds nothing
+			return written, err
+		}
 	}
-	m, err := io.Copy(w, r.stream)
+	if r.stream == nil {
+		_ = r.Close()
+		return written, nil
+	}
+	var m int64
+	var err error
+	if st, ok := r.stream.(*Stream); ok && st.IsCallback() {
+		m, err = writeCallbackStream(st, w)
+	} else {
+		m, err = io.Copy(w, r.stream)
+	}
 	written += m
 	if cerr := r.Close(); err == nil {
 		err = cerr
@@ -250,11 +316,61 @@ func (r *Response) WriteTo(w io.Writer) (int64, error) {
 	return written, err
 }
 
+func writeCallbackStream(st *Stream, w io.Writer) (int64, error) {
+	if rw, ok := w.(http.ResponseWriter); ok {
+		cw := &responseCountingWriter{ResponseWriter: rw}
+		err := st.callback(cw)
+		return cw.n, err
+	}
+	cw := &streamCountingWriter{w: w}
+	err := st.callback(cw)
+	return cw.n, err
+}
+
+type responseCountingWriter struct {
+	http.ResponseWriter
+	n int64
+}
+
+func (c *responseCountingWriter) Write(p []byte) (int, error) {
+	n, err := c.ResponseWriter.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
+func (c *responseCountingWriter) Flush() {
+	_ = http.NewResponseController(c.ResponseWriter).Flush()
+}
+
+func (c *responseCountingWriter) Unwrap() http.ResponseWriter {
+	return c.ResponseWriter
+}
+
+type streamCountingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *streamCountingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
+func (c *streamCountingWriter) Flush() {
+	if fl, ok := c.w.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
 // Close closes and forgets the body stream (SetBodyStream), if it is an
 // io.Closer. WriteTo closes it after writing; a response that will not be
 // written, such as one returned together with an error, is closed by
 // whoever drops it.
 func (r *Response) Close() error {
+	if r == nil {
+		return nil
+	}
 	stream := r.stream
 	r.stream = nil
 	if c, ok := stream.(io.Closer); ok {

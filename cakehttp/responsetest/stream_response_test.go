@@ -301,3 +301,32 @@ func TestJsonStreamResponseImmutabilityAndIntegration(t *testing.T) {
 		t.Fatalf("integration emit = %q err=%v", emitted.Body, err)
 	}
 }
+
+func TestStreamResponsesDisableWriteTimeout(t *testing.T) {
+	sr := newTestStreamResp(t, []int{1}, cakehttp.StreamOptions{})
+	if !sr.DisableWriteTimeout() {
+		t.Fatal("StreamResponse should default DisableWriteTimeout to true")
+	}
+	srDisabled, err := sr.WithStreamOptions(cakehttp.StreamOptions{DisableWriteTimeout: boolPtr(false)})
+	if err != nil {
+		t.Fatalf("WithStreamOptions: %v", err)
+	}
+	if !sr.DisableWriteTimeout() || srDisabled.DisableWriteTimeout() {
+		t.Fatal("StreamResponse WithStreamOptions did not update DisableWriteTimeout immutably")
+	}
+
+	js, err := cakehttp.NewJsonStreamResponse([]any{1}, cakehttp.JsonStreamOptions{})
+	if err != nil {
+		t.Fatalf("NewJsonStreamResponse: %v", err)
+	}
+	if !js.DisableWriteTimeout() {
+		t.Fatal("JsonStreamResponse should default DisableWriteTimeout to true")
+	}
+	jsDisabled, err := js.WithStreamOptions(cakehttp.JsonStreamOptions{DisableWriteTimeout: boolPtr(false)})
+	if err != nil {
+		t.Fatalf("JsonStreamResponse.WithStreamOptions: %v", err)
+	}
+	if !js.DisableWriteTimeout() || jsDisabled.DisableWriteTimeout() {
+		t.Fatal("JsonStreamResponse WithStreamOptions did not update DisableWriteTimeout immutably")
+	}
+}

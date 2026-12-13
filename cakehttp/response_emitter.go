@@ -2,6 +2,7 @@ package cakehttp
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var contentRangeRe = regexp.MustCompile(`^(\w+)\s+(\d+)-(\d+)/(\d+|\*)$`)
@@ -57,8 +59,27 @@ func (e *ResponseEmitter) Emit(resp *Response, w http.ResponseWriter) error {
 	for _, link := range resp.Links().Links() {
 		h.Add("Link", FormatLinkHeader(link))
 	}
+	if resp.DisableWriteTimeout() {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	}
+	if upgradeFn := resp.Upgrade(); upgradeFn != nil {
+		err := upgradeFn(context.Background(), w, nil)
+		_ = resp.Close()
+		return err
+	}
 	w.WriteHeader(resp.StatusCode())
-	return e.emitBody(resp, w)
+	if streamFn := resp.StreamHandler(); streamFn != nil {
+		_ = http.NewResponseController(w).Flush()
+		err := streamFn(context.Background(), w)
+		_ = resp.Close()
+		return err
+	}
+	if resp.DisableWriteTimeout() && resp.bodyStream != nil && resp.bodyStream.IsCallback() {
+		_ = http.NewResponseController(w).Flush()
+	}
+	err := e.emitBody(resp, w)
+	_ = resp.Close()
+	return err
 }
 
 // EmitCaptured emits resp into an EmittedResponse snapshot for inspection/testing,
@@ -119,6 +140,9 @@ func (e *ResponseEmitter) emitBody(resp *Response, w io.Writer) error {
 	if resp.bodyStream != nil {
 		if resp.bodyStream.IsSeekable() {
 			resp.bodyStream.Rewind()
+		}
+		if resp.bodyStream.IsCallback() {
+			return resp.bodyStream.callback(w)
 		}
 		_, err := resp.bodyStream.WriteTo(w)
 		return err
