@@ -146,12 +146,18 @@ jobs:
           hugo-version: latest
           extended: true
 
-      - name: Build docscheck & verify samples, packages, pages, and site links
+      - name: Test docscheck, verify samples/packages/pages, build site & llms.txt, and check links
         run: |
+          go -C scripts/docscheck test -race -count=1 ./...
           mkdir -p .cache
           go -C scripts/docscheck build -o ../../.cache/docscheck .
           ./.cache/docscheck samples
           ./.cache/docscheck packages
           ./.cache/docscheck pages
           hugo -s docs
-          ./.cache/docscheck links docs/public
+          go run ./scripts/docscheck/main.go llms docs/public --check-root
+          for f in llms.txt llms-full.txt llms-scaffold.txt llms-orm.txt llms-auth.txt llms-jobs.txt llms-realtime.txt llms-deploy.txt; do
+            test -s "docs/public/$f"
+          done
+          cmp -s llms.txt docs/public/llms.txt
+          go run ./scripts/docscheck/main.go links docs/public

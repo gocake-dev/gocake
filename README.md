@@ -221,7 +221,8 @@ go run ./cmd/cake server
 | [`examples/quickstart`](examples/quickstart) | Minimal single-package task list with migrations, validation, flash, and CSRF |
 | [`examples/blog`](examples/blog) | Full CMS tutorial app with authentication, tags, rate limiting, and migrations |
 | [`examples/depot`](examples/depot) | Inventory app with dynamic scaffolding, `Admin` prefix, JSON API, and CLI commands |
-| [`docs/`](docs) | Full Hugo documentation site with 299 compiled, tested Go samples (`docs/samples/`) |
+| [`docs/`](docs) | Full Hugo documentation site with 299 compiled, tested Go samples (`docs/samples/`) and generated `llms.txt` topic slices (root index committed at [`llms.txt`](llms.txt)) |
+| [`skills/gocake/SKILL.md`](skills/gocake/SKILL.md) | Official GoCake Agent Skill for coding agents (`cake inspect`, `gocake new`, `cake dev`, canonical primitives) |
 | [`acceptance/`](acceptance) | End-to-end black-box acceptance suites for the example applications |
 
 ### Running Tests & Docs Locally
@@ -230,12 +231,14 @@ go run ./cmd/cake server
 go build ./...
 go test ./...
 
-# Verify documentation samples, package coverage, and build the Hugo site
+# Verify documentation samples, package coverage, llms.txt feeds, and build the Hugo site
+go -C scripts/docscheck test -race -count=1 ./...
 go -C scripts/docscheck build -o ../../.cache/docscheck .
 ./.cache/docscheck samples
 ./.cache/docscheck packages
 ./.cache/docscheck pages
 hugo -s docs
+./.cache/docscheck llms docs/public --check-root
 ./.cache/docscheck links docs/public
 ```
 

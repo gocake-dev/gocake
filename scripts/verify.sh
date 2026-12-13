@@ -4,7 +4,7 @@
 # Usage:
 #   scripts/verify.sh quick                 gofmt, build, vet, golangci-lint, db-check, fast unit tests
 #   scripts/verify.sh lint                  golangci-lint only
-#   scripts/verify.sh docs                  docscheck (pages/samples/packages) + hugo + docscheck links
+#   scripts/verify.sh docs                  docscheck (pages/samples/packages/llms) + hugo + docscheck links
 #   scripts/verify.sh acceptance [app [db]] black-box acceptance suites (blog, depot; sqlite, mysql, postgres)
 #   scripts/verify.sh full                  quick + -race across 3 DBs + hygiene + acceptance + docs (+ vuln if installed)
 #
@@ -433,14 +433,17 @@ run_docs() {
     FAILED=1
     return 1
   }
+  gate DOCS_TEST docs:test go -C "$ROOT/scripts/docscheck" test -race -count=1 ./...
   gate DOCS_PAGES docs:pages "$OUT/bin/docscheck" pages
   gate DOCS_SAMPLES docs:samples "$OUT/bin/docscheck" samples
   gate DOCS_PACKAGES docs:packages "$OUT/bin/docscheck" packages
   if step docs:build docs_build; then
     set_gate DOCS_BUILD pass
+    gate DOCS_LLMS docs:llms "$OUT/bin/docscheck" llms "$OUT/site" --check-root
     gate DOCS_LINKS docs:links "$OUT/bin/docscheck" links "$OUT/site"
   else
     set_gate DOCS_BUILD fail
+    set_gate DOCS_LLMS fail
     set_gate DOCS_LINKS fail
     FAILED=1
   fi

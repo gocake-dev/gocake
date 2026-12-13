@@ -75,7 +75,20 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"scaffold.Scaffold[E]", "authentication", "cake inspect", "cake routes"} {
+	for _, want := range []string{
+		"scaffold.Scaffold[E]",
+		"authentication",
+		"cake inspect",
+		"cake routes",
+		"skills/gocake/SKILL.md",
+		"llms.txt",
+		"llms-scaffold.txt",
+		"llms-orm.txt",
+		"llms-auth.txt",
+		"llms-jobs.txt",
+		"llms-realtime.txt",
+		"llms-deploy.txt",
+	} {
 		if !strings.Contains(string(agentsData), want) {
 			t.Errorf("AGENTS.md missing %q", want)
 		}
