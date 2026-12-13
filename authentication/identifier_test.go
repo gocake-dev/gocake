@@ -161,6 +161,36 @@ func TestPasswordIdentifierUnknownUserCostsAHash(t *testing.T) {
 	}
 }
 
+func TestPasswordIdentifierEmptyHashAndDefaultTimingEqualization(t *testing.T) {
+	ctx := context.Background()
+
+	// Stored empty string hash (e.g. OAuth-only user) must still trigger dummy check.
+	resolver := &recordingResolver{identity: map[string]any{"username": "oauth-user", "password": ""}}
+	hasher := &recordingHasher{}
+	id := authentication.NewPasswordIdentifier(authentication.PasswordIdentifierConfig{
+		Resolver: resolver, PasswordHasher: hasher,
+	})
+	if got, err := id.Identify(ctx, map[string]string{"username": "oauth-user", "password": "secret"}); got != nil || err != nil {
+		t.Fatalf("empty stored hash: got=%v err=%v", got, err)
+	}
+	if len(hasher.checks) != 1 || hasher.checks[0] != [2]string{"secret", "h:gocake: no such account"} {
+		t.Fatalf("empty stored hash checks = %v", hasher.checks)
+	}
+
+	// DefaultPasswordHasher (cost 10) must run dummy bcrypt verification when user is absent.
+	var checked []string
+	defHasher := costHasher{authentication.DefaultPasswordHasher{}, &checked}
+	idDef := authentication.NewPasswordIdentifier(authentication.PasswordIdentifierConfig{
+		Resolver: &recordingResolver{}, PasswordHasher: defHasher,
+	})
+	if got, err := idDef.Identify(ctx, map[string]string{"username": "missing", "password": "secret"}); got != nil || err != nil {
+		t.Fatalf("missing user default hasher: got=%v err=%v", got, err)
+	}
+	if len(checked) != 1 || defHasher.NeedsRehash(checked[0]) {
+		t.Fatalf("default dummy hash checks = %q, expected valid default-cost bcrypt hash", checked)
+	}
+}
+
 // Ports: Authentication/Identifier/PasswordIdentifierTest::testIdentifyMultiField, Authentication/Identifier/PasswordIdentifierTest::testDefaultPasswordHasher, Authentication/Identifier/PasswordIdentifierTest::testCustomPasswordHasher
 // A login may use any of several columns (email or username), and the
 // hasher defaults to bcrypt unless the application gives its own.

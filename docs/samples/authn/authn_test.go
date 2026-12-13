@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/datasource"
 	"github.com/gocake-dev/gocake/internal/testdb"
+	"github.com/gocake-dev/gocake/jobs"
+	"github.com/gocake-dev/gocake/mailer"
 	"github.com/gocake-dev/gocake/migrations"
 	"github.com/gocake-dev/gocake/orm"
 	"github.com/gocake-dev/gocake/routing"
@@ -166,4 +169,77 @@ func TestOAuth2Samples(t *testing.T) {
 			t.Fatalf("%s loggedIn = %+v", kind, loggedIn)
 		}
 	})
+}
+
+func TestAccountFlowSamples(t *testing.T) {
+	ctx := context.Background()
+	dsName := "doc_authn_flows"
+	cfg, err := datasource.ParseDSN("sqlite:///" + filepath.Join(t.TempDir(), "authn.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	datasource.Drop(dsName)
+	if err := datasource.SetConfig(dsName, cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { datasource.Drop(dsName) })
+
+	rawConn, err := datasource.Get(dsName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := rawConn.(*database.Connection)
+	if _, err := conn.Execute(ctx, `CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email VARCHAR(255) NOT NULL, password_hash VARCHAR(255) NOT NULL, email_verified_at DATETIME NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.EnsureSchema(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+
+	users := orm.NewTable[AccountUser](orm.TableConfig{Alias: "Users", Table: "users", Connection: dsName})
+	user := &AccountUser{Email: "ada@example.com", PasswordHash: "old"}
+	if ok, err := users.Save(ctx, user); err != nil || !ok {
+		t.Fatal(err)
+	}
+
+	prevBase := routing.FullBaseURL()
+	t.Cleanup(func() { _ = routing.SetFullBaseURL(prevBase) })
+	if err := routing.SetFullBaseURL("https://app.example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	tr := mailer.NewMemoryTransport()
+	reg := jobs.NewRegistry()
+	var invalidated string
+	_, flows, err := SetupAccountFlows(ctx, conn, users, tr, reg, func(_ context.Context, userID string) error {
+		invalidated = userID
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("SetupAccountFlows: %v", err)
+	}
+
+	if err := flows.RequestPasswordReset(ctx, "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.NewWorker(conn, reg).ProcessAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tr.AssertCount(t, 1)
+
+	body := tr.Last().GetBodyText()
+	idx := strings.Index(body, "https://app.example.com/reset-password?token=")
+	if idx < 0 {
+		t.Fatalf("missing reset link in %q", body)
+	}
+	u, err := url.Parse(strings.Fields(body[idx:])[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := flows.CompletePasswordReset(ctx, u.Query().Get("token"), "new-password-123"); err != nil {
+		t.Fatalf("CompletePasswordReset: %v", err)
+	}
+	if invalidated == "" {
+		t.Fatal("expected session invalidator callback to run")
+	}
 }

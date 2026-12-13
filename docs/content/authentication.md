@@ -153,3 +153,63 @@ func NewOAuth2ServiceProvider(users *orm.Table[User], clientID, clientSecret str
 	return provider, client, nil
 }
 ```
+
+## Hashed Tokens, Email Verification, and Password Reset
+
+`authentication` provides `TokenStore` (backed by the `CreateAuthTokens`
+migration / `gocake_auth_tokens` table across SQLite, PostgreSQL, and
+MySQL/MariaDB), login timing equalization in `PasswordIdentifier`, and
+turnkey `FlowService` workflows for email verification and password reset:
+
+- **Hashed single-use & API tokens (`TokenStore`)**: Generates 32-byte CSPRNG
+  raw tokens, persists only their 64-character SHA-256 hex digest (`token_hash`),
+  atomically consumes single-use tokens (`Consume`), verifies long-lived
+  `api_token` tokens (`Verify`), revokes tokens per user (`RevokeForUser`), and
+  registers `"gocake.auth.prune_tokens"` via `RegisterTokenCleanupJob`.
+- **Login timing equalization**: `PasswordIdentifier` checks missing users and
+  empty password hashes against a precomputed dummy hash using the configured
+  `PasswordHasher` so invalid-username logins do not short-circuit.
+- **Account recovery & verification (`FlowService`)**: Uses `routing.FullBaseURL()`
+  (or `App.fullBaseUrl` / `FlowConfig.BaseURL`) and never reads untrusted `Host`
+  headers, equalizes `RequestPasswordReset` against unknown emails (neutral `nil`
+  return + dummy work), supports sync `Mailer`/`Transport` or async `*jobs.Queue`
+  delivery, and invokes `SessionInvalidator` on `CompletePasswordReset`.
+
+```go
+// AccountUser is an ORM-backed user entity supporting email verification and password reset.
+type AccountUser struct {
+	orm.Entity
+	ID              int        `json:"id" orm:"id"`
+	Email           string     `json:"email" orm:"email"`
+	PasswordHash    string     `json:"-" orm:"password_hash"`
+	EmailVerifiedAt *time.Time `json:"email_verified_at" orm:"email_verified_at"`
+}
+
+// SetupAccountFlows configures the hashed token store, cleanup job, and turnkey
+// email verification and password reset FlowService backed by jobs and mailer.
+func SetupAccountFlows(
+	ctx context.Context,
+	conn *database.Connection,
+	users *orm.Table[AccountUser],
+	transport mailer.Transport,
+	reg *jobs.Registry,
+	invalidate func(context.Context, string) error,
+) (*authentication.TokenStore, *authentication.FlowService, error) {
+	if err := authentication.EnsureTokenSchema(ctx, conn); err != nil {
+		return nil, nil, err
+	}
+	store := authentication.NewTokenStore(conn)
+	authentication.RegisterTokenCleanupJob(reg, store)
+
+	flows := authentication.NewFlowService(authentication.FlowConfig{
+		Tokens:             store,
+		Users:              authentication.NewORMFlowUserAdapter(users, authentication.ORMFlowUserConfig{}),
+		Transport:          transport,
+		FromEmail:          "noreply@example.com",
+		Queue:              jobs.NewQueue(conn),
+		SessionInvalidator: authentication.SessionInvalidatorFunc(invalidate),
+	})
+	flows.RegisterEmailJob(reg)
+	return store, flows, nil
+}
+```

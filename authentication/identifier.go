@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/gocake-dev/gocake/orm"
 )
 
@@ -219,7 +221,7 @@ func (p *PasswordIdentifier) checkPassword(identity any, password string) bool {
 			hash, ok = string(v), true
 		}
 	}
-	if !ok {
+	if !ok || hash == "" {
 		hasher.Check(password, dummyHash(hasher))
 		return false
 	}
@@ -232,11 +234,30 @@ func (p *PasswordIdentifier) checkPassword(identity any, password string) bool {
 
 // dummyHashes caches a hash per comparable hasher value, so the dummy
 // costs one hashing per hasher configuration and process.
-var dummyHashes sync.Map
+var (
+	dummyHashes      sync.Map
+	defaultDummyHash string
+)
+
+func init() {
+	if h, err := (DefaultPasswordHasher{}).Hash("gocake: no such account"); err == nil {
+		defaultDummyHash = h
+	}
+}
 
 // dummyHash returns a hash made by hasher of a password nobody types. It
 // is "" when the hasher fails, which still refuses the password.
 func dummyHash(hasher PasswordHasher) string {
+	switch h := hasher.(type) {
+	case DefaultPasswordHasher:
+		if h.Cost() == bcrypt.DefaultCost && defaultDummyHash != "" {
+			return defaultDummyHash
+		}
+	case *DefaultPasswordHasher:
+		if h != nil && h.Cost() == bcrypt.DefaultCost && defaultDummyHash != "" {
+			return defaultDummyHash
+		}
+	}
 	cacheable := reflect.ValueOf(hasher).Comparable()
 	if cacheable {
 		if v, ok := dummyHashes.Load(hasher); ok {
