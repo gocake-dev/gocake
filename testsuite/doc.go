@@ -12,8 +12,8 @@
 //   - ConnectionHelper, TestFixture, FixtureHelper, FixtureManager,
 //     TransactionStrategy, TruncateStrategy, and SchemaLoader for database
 //     test setup and teardown.
-//   - EmailAssertions and TestEmailTransport for capturing and asserting
-//     outbound emails.
+//   - EmailAssertions, TestEmailTransport, MailerAssertions, and AssertMail*
+//     helpers for capturing and asserting outbound emails.
 //   - LogTest for capturing and asserting cakelog records with automatic
 //     configuration restoration.
 //   - MockClient and StubResponse for stubbing net/http client calls.

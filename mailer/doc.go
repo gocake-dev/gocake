@@ -7,9 +7,12 @@
 //     RFC 2047 header encoding, charset conversion (including ISO-2022-JP and
 //     ISO-2022-JP-MS), transfer encodings (7bit, 8bit, base64, binary,
 //     quoted-printable), HTML-aware line wrapping, and JSON serialization.
-//   - [Transport], [BaseTransport], [DebugTransport], [MailTransport], and
-//     [SmtpTransport] (built on [github.com/gocake-dev/gocake/network.Socket]
-//     with EHLO/HELO, STARTTLS, PLAIN/LOGIN/XOAUTH2 auth, keepAlive, and RSET).
+//   - [Transport], [BaseTransport], [DebugTransport], [MemoryTransport],
+//     [MailTransport], [SmtpTransport] (built on
+//     [github.com/gocake-dev/gocake/network.Socket] with EHLO/HELO, STARTTLS,
+//     PLAIN/LOGIN/XOAUTH2 auth, keepAlive, and RSET), and pure-Go HTTP API
+//     transports [ResendTransport], [SendGridTransport], and [PostmarkTransport]
+//     with structured [HTTPTransportError] retry classification.
 //   - [TransportFactory] and [TransportRegistry] for named and DSN-configured
 //     transports.
 //   - [Renderer] and [ViewBuilder] for rendering email templates and layouts

@@ -3,6 +3,7 @@ package mailer
 import (
 	"errors"
 	"fmt"
+	"net/http"
 )
 
 // Message line-length and format constants (RFC 2822 Section 2.1.1).
@@ -55,7 +56,35 @@ var (
 
 	// ErrMailSend indicates a failure in MailTransport's underlying mail delivery command.
 	ErrMailSend = errors.New("mailer: could not send email")
+
+	// ErrHTTPTransport is wrapped by HTTPTransportError.
+	ErrHTTPTransport = errors.New("mailer: http transport error")
 )
+
+// HTTPTransportError represents a non-2xx HTTP response returned by an HTTP
+// email API transport (Resend, SendGrid, Postmark).
+type HTTPTransportError struct {
+	Provider   string
+	StatusCode int
+	Body       string
+}
+
+func (e *HTTPTransportError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("mailer: %s HTTP %d: %s", e.Provider, e.StatusCode, e.Body)
+	}
+	return fmt.Sprintf("mailer: %s HTTP %d", e.Provider, e.StatusCode)
+}
+
+// Unwrap returns ErrHTTPTransport.
+func (e *HTTPTransportError) Unwrap() error { return ErrHTTPTransport }
+
+// IsRetryable reports whether the HTTP error represents a transient failure
+// (HTTP 429 Too Many Requests or 5xx server error) that may succeed if retried.
+// Other 4xx client errors return false.
+func (e *HTTPTransportError) IsRetryable() bool {
+	return e.StatusCode == http.StatusTooManyRequests || (e.StatusCode >= 500 && e.StatusCode <= 599)
+}
 
 // MissingActionError reports that a mailer action could not be found
 // (CakePHP's MissingActionException).

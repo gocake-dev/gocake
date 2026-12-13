@@ -463,6 +463,9 @@ func (m *Message) AddReplyToAddresses(addrs ...Address) (*Message, error) {
 // GetReplyTo returns the "Reply-To" address map.
 func (m *Message) GetReplyTo() map[string]string { return addressesToMap(m.replyTo) }
 
+// OrderedReplyTo returns the "Reply-To" addresses in insertion order.
+func (m *Message) OrderedReplyTo() []Address { return slices.Clone(m.replyTo) }
+
 // SetReadReceipt sets the single "Disposition-Notification-To" address.
 func (m *Message) SetReadReceipt(email string, name ...string) (*Message, error) {
 	if err := m.setSingleAddress(&m.readReceipt, "readReceipt", singleAddrSlice(email, name...), "Disposition-Notification-To requires only 1 email address."); err != nil {
