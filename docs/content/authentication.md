@@ -3,7 +3,7 @@ title: "Authentication"
 linkTitle: "Authentication"
 group: "Security"
 weight: 15
-description: "Authenticating requests with AuthenticationService, identifiers, authenticators (Session, Form, Token, JWT, HTTP Basic/Digest, Cookie), and middleware."
+description: "Authenticating requests with AuthenticationService, identifiers, authenticators (Session, Form, Token, JWT, HTTP Basic/Digest, Cookie, OAuth2/OIDC + PKCE), and middleware."
 ---
 
 The package `github.com/gocake-dev/gocake/authentication` ports CakePHP's
@@ -86,3 +86,70 @@ through your identifier on every request (and immediately invalidates sessions
 for deleted or deactivated users). If you use `SessionAuthenticator` directly,
 mark sensitive fields with `json:"-"` (baked automatically by `cake bake model`)
 or set `Identify: true`.
+
+## OAuth2 and OIDC Social Login (PKCE)
+
+`authentication` provides pure-Go Authorization Code + PKCE (`S256`) login via
+`OAuth2Client` and `OAuth2Authenticator`, with built-in provider presets
+(`GoogleOAuth2Provider`, `GitHubOAuth2Provider`, `DiscordOAuth2Provider`,
+`GenericOIDCProvider`, and `DiscoverOIDCProvider`).
+
+- **Trusted redirect URLs**: Relative callback paths (such as `"/auth/google/callback"`)
+  are resolved against `routing.SetFullBaseURL` / `App.fullBaseUrl`, never from an
+  untrusted request `Host` header.
+- **CSRF & replay protection**: `BeginAuth` stores a CSPRNG `state`, `nonce`, and PKCE
+  `code_verifier` inside an HMAC-signed `HttpOnly`, `SameSite=Lax` cookie;
+  `HandleCallback` and `OAuth2Authenticator` clear the state cookie immediately
+  on callback and reject replayed, tampered, or expired states.
+- **Account linking & verified email safety**: Register `CreateUserIdentities` to
+  create the `gocake_user_identities` table and wire `SQLAccountLinker`.
+  `AutoLinkByVerifiedEmail` defaults to `false`, and unverified OAuth emails
+  (`EmailVerified == false`) **never** auto-link to an existing account, returning
+  `authentication.ErrUnverifiedEmailCollision`.
+
+```go
+// OAuth2Migrations registers the gocake_user_identities migration so
+// SQLAccountLinker can store linked OAuth2 and OIDC accounts.
+func OAuth2Migrations() *migrations.Source {
+	return migrations.NewSource().Add(20260101000001, &authentication.CreateUserIdentities{})
+}
+
+// NewOAuth2ServiceProvider configures session persistence alongside OAuth2 + PKCE
+// login using Google and GitHub providers and SQLAccountLinker.
+func NewOAuth2ServiceProvider(users *orm.Table[User], clientID, clientSecret string) (authentication.ServiceProvider, *authentication.OAuth2Client, error) {
+	linker, err := authentication.NewSQLAccountLinker(authentication.SQLAccountLinkerConfig[User]{
+		UsersTable:              users,
+		AutoLinkByVerifiedEmail: false,
+		CreateUser: func(_ context.Context, profile *authentication.OAuth2Profile) (*User, error) {
+			return &User{Email: profile.Email}, nil
+		},
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := authentication.NewOAuth2Client(authentication.OAuth2ClientConfig{
+		Linker: linker,
+		Providers: []authentication.OAuth2Provider{
+			authentication.GoogleOAuth2Provider(clientID, clientSecret, "/auth/google/callback"),
+			authentication.GitHubOAuth2Provider(clientID, clientSecret, "/auth/github/callback"),
+		},
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	provider := func(_ *cakehttp.ServerRequest) *authentication.Service {
+		sessionID := authentication.NewTokenIdentifier(authentication.TokenIdentifierConfig{
+			TokenField: "id",
+			DataField:  "key",
+			Resolver:   authentication.NewOrmResolver(users),
+		})
+		svc := authentication.NewService(authentication.ServiceConfig{})
+		svc.AddAuthenticator(authentication.NewPrimaryKeySessionAuthenticator(sessionID, authentication.PrimaryKeySessionAuthenticatorConfig{}))
+		svc.AddAuthenticator(authentication.NewOAuth2Authenticator(client, authentication.OAuth2AuthenticatorConfig{
+			CallbackURL: []string{"/auth/google/callback", "/auth/github/callback"},
+		}))
+		return svc
+	}
+	return provider, client, nil
+}
+```

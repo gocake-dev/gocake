@@ -21,6 +21,26 @@ type Result struct {
 	status Status
 	data   any
 	errors []string
+	meta   map[string]any
+}
+
+func (r *Result) withMeta(key string, val any) *Result {
+	if r == nil {
+		return nil
+	}
+	if r.meta == nil {
+		r.meta = map[string]any{}
+	}
+	r.meta[key] = val
+	return r
+}
+
+func (r *Result) metaValue(key string) (any, bool) {
+	if r == nil || r.meta == nil {
+		return nil, false
+	}
+	v, ok := r.meta[key]
+	return v, ok
 }
 
 // NewResult returns a result. A success needs identity data: success
