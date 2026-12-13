@@ -42,6 +42,7 @@ Search existing packages and `examples/` before writing new infrastructure:
 - **Plugins & lifecycle**: Embed `*core.BasePlugin` (`core.NewBasePlugin`) and implement `core.Plugin` plus hook interfaces (`core.BootstrapPlugin`, `core.ServicesPlugin`, `routing.RoutesPlugin`, `cakehttp.MiddlewarePlugin`, `console.ConsolePlugin`) rather than ad-hoc global registries.
 - **Background jobs**: Use the framework's `jobs` package (`github.com/gocake-dev/gocake/jobs`, queued in v0.2.0) for durable/scheduled work instead of ad-hoc untracked goroutines.
 - **Email**: Use `mailer.Mailer`, `mailer.Message`, `mailer.TransportFactory`, and `testsuite.NewTestEmailTransport` instead of direct `net/smtp` clients.
+- **Official Agent Skill & `llms.txt`**: See [`skills/gocake/SKILL.md`](skills/gocake/SKILL.md) for concise coding-agent workflow (`cake inspect --json`, `gocake new`, `cake dev`, `cake deploy check`), canonical GoCake primitives, and topic-sliced `llms-*.txt` feeds.
 - **Documentation & samples**: Every exported framework package (outside `internal/` and `cmd/`) must appear by import path in `docs/content/`, and every `` ```go `` block in `docs/content/` must be an excerpt of compiled/tested code under `examples/` or `docs/samples/` checked by `docscheck`.
 
 ## Local Verification Commands
@@ -54,7 +55,7 @@ Search existing packages and `examples/` before writing new infrastructure:
 | Race tests across SQLite, PostgreSQL, MySQL, Redis, Memcached | `go test -race -count=1 ./...` |
 | Black-box acceptance suite | `scripts/verify.sh acceptance [blog\|depot [sqlite\|mysql\|postgres]]` |
 | Docs gate (`docscheck` + `hugo`) | `scripts/verify.sh docs` |
-| Direct `docscheck` checks | `go -C scripts/docscheck build -o ../../.cache/docscheck . && ./.cache/docscheck samples && ./.cache/docscheck packages && ./.cache/docscheck pages && hugo -s docs && ./.cache/docscheck links docs/public` |
+| Direct `docscheck` checks | `go -C scripts/docscheck build -o ../../.cache/docscheck . && ./.cache/docscheck samples && ./.cache/docscheck packages && ./.cache/docscheck pages && hugo -s docs && ./.cache/docscheck llms docs/public --check-root && ./.cache/docscheck links docs/public` |
 
 ## Ground Rules
 

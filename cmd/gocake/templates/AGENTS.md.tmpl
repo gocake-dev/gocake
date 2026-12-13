@@ -24,10 +24,21 @@ go run ./cmd/cake migrations migrate
 go test ./...
 ```
 
+## GoCake Agent Skill & Topic-Sliced Docs
+
+Load the official GoCake skill (`skills/gocake/SKILL.md` in `github.com/gocake-dev/gocake`) and read `llms.txt` first, then load ONLY the topic slice matching your task instead of `llms-full.txt`:
+
+- `llms-scaffold.txt`: `gocake new`, `*scaffold.Scaffold[E]`, `cake bake`, routing, controllers, views, forms, validation
+- `llms-orm.txt`: `orm`, `database`, query builder, associations, behaviors, application rules, migrations, pagination
+- `llms-auth.txt`: `authentication`, OAuth2+PKCE, `TokenStore`, `FlowService`, `authorization`, CSRF, rate limiting
+- `llms-jobs.txt`: `jobs` queue, cron `Scheduler`, `RunEmbedded`, `mailer` HTTP transports & `DeliverLater`
+- `llms-realtime.txt`: `realtime.Hub`, Memory/Postgres/DBPoll brokers, SSE, hardened `coder/websocket`
+- `llms-deploy.txt`: `deploy check/init/run`, `/healthz` & `/readyz`, `TrustedProxies`, `cake inspect`, `cake dev`
+
 ## GoCake Anti-Reinvention Rules
 
 1. **Use `scaffold.Scaffold[E]` before writing custom CRUD**: Embed `*scaffold.Scaffold[E]` (or `scaffold.NewAPI[E]` for JSON APIs) and configure `ScopeQuery`, `Authorize`, `BeforeMarshal`, `AfterSave`, `AssociationOptions`, and `Filters` instead of hand-writing boilerplate Index/View/Add/Edit/Delete actions or templates. Override individual actions or templates only where custom behavior is needed.
 2. **Use `authentication` presets instead of custom auth middleware**: Use `authentication.NewWebProvider`, `authentication.NewBearerProvider`, `authentication.NewPrefixRouterProvider`, and `authorization.DefaultUnauthorizedHandler` rather than building custom session/token middleware.
-3. **Use `cake inspect` and `cake routes` before guessing topology**: Run `go run ./cmd/cake inspect --summary` (or `--json`) and `go run ./cmd/cake routes check <url>` to verify routes, collisions, controllers, scaffold hooks, and pending migrations.
+3. **Use `cake inspect` and `cake routes` before guessing topology**: Run `go run ./cmd/cake inspect --json` (or `--summary`) and `go run ./cmd/cake routes check <url>` to verify routes, collisions, controllers, scaffold hooks, and pending migrations.
 4. **Use `migrations` and `cake bake`**: Add schema changes in `migrations/` (`go run ./cmd/cake migrations create <Name>`) and generate code with `go run ./cmd/cake bake all <Table>` when graduating from scaffolds.
 5. **Preserve worktree dev isolation**: Use `go run ./cmd/cake dev` for local development (writes `tmp/dev-server.json`, isolates `DATABASE_URL`, `tmp/security-salt`, and `GOCAKE_DEV_COOKIE_SUFFIX`). Keep `utility.LoadOrCreateDevSalt("tmp/security-salt")` and `cakehttp.DevCsrfConfig(...)` in app wiring rather than hardcoding secrets or cookie names.
