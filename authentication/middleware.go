@@ -118,14 +118,31 @@ func (m *Middleware) Process(req *cakehttp.ServerRequest, next cakehttp.Handler)
 	req = req.WithAttribute(service.IdentityAttribute(), identity).
 		WithAttribute(ServiceAttribute, service).
 		WithAttribute(ResultAttribute, result)
+	if profile, ok := result.metaValue(oauth2MetaProfileKey); ok && profile != nil {
+		req = req.WithAttribute(OAuth2ProfileAttribute, profile)
+	}
+	if redirect, ok := result.metaValue(oauth2MetaRedirectKey); ok {
+		if target, ok := redirect.(string); ok && target != "" {
+			req = req.WithAttribute(OAuth2RedirectAttribute, target)
+		}
+	}
 	resp, err := next.Handle(req)
 	if err != nil {
 		if errors.Is(err, ErrUnauthenticated) {
 			if target := service.UnauthenticatedRedirectURL(req); target != "" {
-				return cakehttp.NewResponse().SetStatus(http.StatusFound).SetLocation(routing.URL(target, true)), nil
+				redir := cakehttp.NewResponse().SetStatus(http.StatusFound).SetLocation(routing.URL(target, true))
+				if cerr := clearOAuth2StateCookies(service, req, redir); cerr != nil {
+					return nil, cerr
+				}
+				return redir, nil
 			}
 		}
 		return nil, err
+	}
+	if resp != nil {
+		if cerr := clearOAuth2StateCookies(service, req, resp); cerr != nil {
+			return nil, cerr
+		}
 	}
 	provider := service.AuthenticationProvider()
 	_, isStateless := provider.(StatelessAuthenticator)
@@ -135,6 +152,22 @@ func (m *Middleware) Process(req *cakehttp.ServerRequest, next cakehttp.Handler)
 		}
 	}
 	return resp, nil
+}
+
+type oauth2StateClearer interface {
+	shouldClearOAuth2State(req *cakehttp.ServerRequest) bool
+	clearOAuth2StateCookie(req *cakehttp.ServerRequest, resp *cakehttp.Response) error
+}
+
+func clearOAuth2StateCookies(service *Service, req *cakehttp.ServerRequest, resp *cakehttp.Response) error {
+	for _, a := range service.Authenticators() {
+		if c, ok := a.(oauth2StateClearer); ok && c.shouldClearOAuth2State(req) {
+			if err := c.clearOAuth2StateCookie(req, resp); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (m *Middleware) resolveContainer() *core.Container {
