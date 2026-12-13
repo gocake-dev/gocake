@@ -2,6 +2,7 @@ package cakehttp
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -69,19 +70,22 @@ func NewResponseFromConfig(cfg ResponseConfig) (*Response, error) {
 
 func (r *Response) clone() *Response {
 	cp := &Response{
-		status:          r.status,
-		reasonPhrase:    r.reasonPhrase,
-		protocol:        r.protocol,
-		charset:         r.charset,
-		header:          r.header.Clone(),
-		stream:          r.stream,
-		bodyStream:      r.bodyStream,
-		cookies:         slices.Clone(r.cookies),
-		cakeCookies:     r.cakeCookies,
-		links:           r.links,
-		cacheDirectives: maps.Clone(r.cacheDirectives),
-		cacheOrder:      slices.Clone(r.cacheOrder),
-		filePath:        r.filePath,
+		status:              r.status,
+		reasonPhrase:        r.reasonPhrase,
+		protocol:            r.protocol,
+		charset:             r.charset,
+		header:              r.header.Clone(),
+		stream:              r.stream,
+		bodyStream:          r.bodyStream,
+		cookies:             slices.Clone(r.cookies),
+		cakeCookies:         r.cakeCookies,
+		links:               r.links,
+		cacheDirectives:     maps.Clone(r.cacheDirectives),
+		cacheOrder:          slices.Clone(r.cacheOrder),
+		filePath:            r.filePath,
+		upgrade:             r.upgrade,
+		streamHandler:       r.streamHandler,
+		disableWriteTimeout: r.disableWriteTimeout,
 	}
 	if cp.protocol == "" {
 		cp.protocol = "1.1"
@@ -243,6 +247,30 @@ func (r *Response) BodyStream() *Stream {
 	return NewStreamFromBytes(r.body.Bytes())
 }
 
+// WithUpgrade returns a copy with the post-middleware connection upgrade
+// handoff set to fn.
+func (r *Response) WithUpgrade(fn UpgradeFunc) *Response {
+	cp := r.clone()
+	cp.upgrade = fn
+	return cp
+}
+
+// WithStreamHandler returns a copy with the post-middleware streaming callback
+// set to fn.
+func (r *Response) WithStreamHandler(fn func(ctx context.Context, w http.ResponseWriter) error) *Response {
+	cp := r.clone()
+	cp.streamHandler = fn
+	return cp
+}
+
+// WithDisableWriteTimeout returns a copy with write-timeout clearing set to
+// disable.
+func (r *Response) WithDisableWriteTimeout(disable bool) *Response {
+	cp := r.clone()
+	cp.disableWriteTimeout = disable
+	return cp
+}
+
 // WithLocation returns a copy with Location set and status 200 promoted to 302.
 func (r *Response) WithLocation(u string) *Response {
 	cp := r.clone()
@@ -392,6 +420,9 @@ func (r *Response) WithNotModified() *Response {
 	cp.body.Reset()
 	cp.stream = nil
 	cp.bodyStream = NewStream("")
+	cp.upgrade = nil
+	cp.streamHandler = nil
+	cp.disableWriteTimeout = false
 	for _, h := range []string{
 		"Allow",
 		"Content-Encoding",

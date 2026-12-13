@@ -34,6 +34,9 @@ type StreamOptions struct {
 	OnFlush func()
 	// Logger receives formatted encoding errors (optional).
 	Logger func(message string)
+	// DisableWriteTimeout clears the HTTP write deadline before streaming
+	// (defaults to true when nil).
+	DisableWriteTimeout *bool
 }
 
 func normalizeBaseStreamOptions(opts StreamOptions) (StreamOptions, error) {
@@ -76,6 +79,11 @@ func NewStreamResponse(
 		options:       norm,
 		className:     className,
 	}
+	disableTimeout := true
+	if norm.DisableWriteTimeout != nil {
+		disableTimeout = *norm.DisableWriteTimeout
+	}
+	sr.SetDisableWriteTimeout(disableTimeout)
 	sr.applyStreamingHeaders()
 	sr.rebuildBody()
 	return sr, nil
@@ -117,9 +125,11 @@ func (s *StreamResponse) OutputAndFlush(w io.Writer, data string, force bool) er
 	return nil
 }
 
-// Flush flushes w (if it implements http.Flusher) and calls OnFlush if set.
+// Flush flushes w (via ResponseController or http.Flusher) and calls OnFlush if set.
 func (s *StreamResponse) Flush(w io.Writer) {
-	if fl, ok := w.(http.Flusher); ok {
+	if rw, ok := w.(http.ResponseWriter); ok {
+		_ = http.NewResponseController(rw).Flush()
+	} else if fl, ok := w.(http.Flusher); ok {
 		fl.Flush()
 	}
 	if s.options.OnFlush != nil {
@@ -156,6 +166,9 @@ func (s *StreamResponse) WithStreamOptions(opts StreamOptions) (*StreamResponse,
 	if opts.Logger != nil {
 		merged.Logger = opts.Logger
 	}
+	if opts.DisableWriteTimeout != nil {
+		merged.DisableWriteTimeout = opts.DisableWriteTimeout
+	}
 	norm, err := normalizeBaseStreamOptions(merged)
 	if err != nil {
 		return nil, err
@@ -167,6 +180,9 @@ func (s *StreamResponse) WithStreamOptions(opts StreamOptions) (*StreamResponse,
 		options:       norm,
 		className:     s.className,
 	}
+	if opts.DisableWriteTimeout != nil {
+		cp.SetDisableWriteTimeout(*opts.DisableWriteTimeout)
+	}
 	cp.applyStreamingHeaders()
 	cp.rebuildBody()
 	return cp, nil
@@ -175,18 +191,19 @@ func (s *StreamResponse) WithStreamOptions(opts StreamOptions) (*StreamResponse,
 // JsonStreamOptions configures JsonStreamResponse, porting CakePHP's
 // Http\Response\JsonStreamResponse options.
 type JsonStreamOptions struct {
-	Root          string
-	HasRoot       bool
-	Envelope      map[string]any
-	DataKey       string
-	Format        string
-	Transform     func(any) any
-	PrettyPrint   *bool
-	EscapeHTML    *bool
-	FlushEvery    int
-	HasFlushEvery bool
-	OnFlush       func()
-	Logger        func(message string)
+	Root                string
+	HasRoot             bool
+	Envelope            map[string]any
+	DataKey             string
+	Format              string
+	Transform           func(any) any
+	PrettyPrint         *bool
+	EscapeHTML          *bool
+	FlushEvery          int
+	HasFlushEvery       bool
+	OnFlush             func()
+	Logger              func(message string)
+	DisableWriteTimeout *bool
 }
 
 // JsonStreamResponse ports CakePHP's Http\Response\JsonStreamResponse,
@@ -215,6 +232,11 @@ func NewJsonStreamResponseSeq(seq iter.Seq[any], opts JsonStreamOptions) (*JsonS
 		seq:      seq,
 		opts:     norm,
 	}
+	disableTimeout := true
+	if norm.DisableWriteTimeout != nil {
+		disableTimeout = *norm.DisableWriteTimeout
+	}
+	r.SetDisableWriteTimeout(disableTimeout)
 	r.applyHeaders()
 	r.rebuildBody()
 	return r, nil
@@ -311,6 +333,9 @@ func (r *JsonStreamResponse) WithStreamOptions(opts JsonStreamOptions) (*JsonStr
 	if opts.Logger != nil {
 		merged.Logger = opts.Logger
 	}
+	if opts.DisableWriteTimeout != nil {
+		merged.DisableWriteTimeout = opts.DisableWriteTimeout
+	}
 	norm, err := normalizeJsonStreamOptions(merged, opts)
 	if err != nil {
 		return nil, err
@@ -319,6 +344,9 @@ func (r *JsonStreamResponse) WithStreamOptions(opts JsonStreamOptions) (*JsonStr
 		Response: r.clone(),
 		seq:      r.seq,
 		opts:     norm,
+	}
+	if opts.DisableWriteTimeout != nil {
+		cp.SetDisableWriteTimeout(*opts.DisableWriteTimeout)
 	}
 	cp.applyHeaders()
 	cp.rebuildBody()
@@ -378,7 +406,9 @@ func (r *JsonStreamResponse) outputAndFlush(w io.Writer, data string, force bool
 }
 
 func (r *JsonStreamResponse) flush(w io.Writer) {
-	if fl, ok := w.(http.Flusher); ok {
+	if rw, ok := w.(http.ResponseWriter); ok {
+		_ = http.NewResponseController(rw).Flush()
+	} else if fl, ok := w.(http.Flusher); ok {
 		fl.Flush()
 	}
 	if r.opts.OnFlush != nil {
