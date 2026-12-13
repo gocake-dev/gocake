@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GoCake Documentation & Examples
+    url: https://github.com/gocake-dev/gocake#readme
+    about: Read the quickstart, examples, and framework documentation before opening an issue.

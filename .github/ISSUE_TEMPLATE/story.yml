@@ -1,0 +1,82 @@
+name: Implementation Story
+description: Propose a scoped, verifiable feature or enhancement following the Executable Issue Contract.
+labels: ["type:story", "status:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every story must define a clear blast radius and objective, executable verification commands before receiving the `status:ready` label.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal & User-Facing API
+      description: Describe the behavior, public API signatures, or CLI UX to deliver.
+      placeholder: What should a GoCake developer be able to do once this lands?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary Area (Parallel Worktree Lock)
+      description: Choose the primary package area owned by this story.
+      options:
+        - "area:ci"
+        - "area:http"
+        - "area:jobs"
+        - "area:mail"
+        - "area:auth"
+        - "area:realtime"
+        - "area:deploy"
+        - "area:cli"
+        - "area:docs"
+    validations:
+      required: true
+
+  - type: textarea
+    id: blast_radius
+    attributes:
+      label: Package Ownership (Blast Radius)
+      description: List the exact packages/files this story owns and should touch.
+      placeholder: |
+        - `jobs/`
+        - `docs/content/jobs.md`, `docs/samples/`
+    validations:
+      required: true
+
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: List upstream issue numbers that must close before starting (or "None").
+      placeholder: "Blocked by: #3, #5"
+    validations:
+      required: true
+
+  - type: textarea
+    id: invariants
+    attributes:
+      label: Design, 3-DB & Security Invariants
+      description: Call out SQLite/PostgreSQL/MySQL dialect behavior, concurrency (`-race`), security rules, or CakePHP reference files.
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Executable Acceptance Criteria (Done Gate)
+      description: Exact commands and test assertions that prove this story is complete.
+      placeholder: |
+        - [ ] `go test -race ./<pkg>/...` passes across SQLite, PostgreSQL, and MySQL
+        - [ ] `docscheck samples` and `golangci-lint run ./...` pass
+    validations:
+      required: true
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of Scope
+      description: Explicitly list what belongs in follow-up stories or downstream repos (e.g. SaaS UI, billing, multi-tenancy).
+    validations:
+      required: true

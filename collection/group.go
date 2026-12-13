@@ -199,7 +199,7 @@ func CombineGroups[K comparable, V any, G, CK comparable, CV any](c Collection[K
 // is read. The randomness is not fit for secrets.
 func (c Collection[K, V]) Shuffle() Collection[int, V] {
 	items := c.ToList()
-	rand.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] }) //nolint:gosec // an order for display or sampling, as PHP's shuffle; not a secret
+	rand.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] })
 	return New(items)
 }
 
