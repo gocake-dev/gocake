@@ -90,13 +90,35 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 		t.Fatalf("unexpected go.mod:\n%s", goModRaw)
 	}
 
-	// Wire local replace to this worktree for offline build/test verification.
-	updatedGoMod := string(goModRaw) + "\nreplace github.com/gocake-dev/gocake => " + worktreeRoot + "\n"
+	// Wire local replace to this worktree and copy indirect/direct module requirements
+	// from the worktree's go.mod so offline build/test works without resolving third-party test graphs.
+	worktreeMod, err := os.ReadFile(filepath.Join(worktreeRoot, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extraReqs strings.Builder
+	inRequire := false
+	for _, line := range strings.Split(string(worktreeMod), "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "require ("):
+			inRequire = true
+			extraReqs.WriteString(line + "\n")
+		case inRequire && trimmed == ")":
+			inRequire = false
+			extraReqs.WriteString(line + "\n")
+		case inRequire:
+			extraReqs.WriteString(line + "\n")
+		case strings.HasPrefix(trimmed, "require "):
+			extraReqs.WriteString(line + "\n")
+		}
+	}
+	updatedGoMod := string(goModRaw) + "\n" + extraReqs.String() + "\nreplace github.com/gocake-dev/gocake => " + worktreeRoot + "\n"
 	if err := os.WriteFile(goModPath, []byte(updatedGoMod), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// Seed go.sum from the worktree if present so offline go mod tidy / build works without network.
+	// Seed go.sum from the worktree so offline build/test verifies checksums without network.
 	if sumData, err := os.ReadFile(filepath.Join(worktreeRoot, "go.sum")); err == nil {
 		if werr := os.WriteFile(filepath.Join(appDir, "go.sum"), sumData, 0o600); werr != nil {
 			t.Fatal(werr)
@@ -113,7 +135,6 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 		}
 	}
 
-	runGo("mod", "tidy")
 	runGo("build", "./...")
 	runGo("test", "-count=1", "./...")
 }
