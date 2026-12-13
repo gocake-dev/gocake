@@ -11,7 +11,8 @@ import (
 // in. Each hook of a plugin can be enabled or disabled.
 type Hook string
 
-// The hooks of a plugin, CakePHP's PluginInterface::VALID_HOOKS.
+// The hooks of a plugin, CakePHP's PluginInterface::VALID_HOOKS plus
+// gocake's HookJobs and HookRealtime extensions.
 const (
 	HookBootstrap  Hook = "bootstrap"
 	HookConsole    Hook = "console"
@@ -19,9 +20,20 @@ const (
 	HookRoutes     Hook = "routes"
 	HookServices   Hook = "services"
 	HookEvents     Hook = "events"
+	HookJobs       Hook = "jobs"
+	HookRealtime   Hook = "realtime"
 )
 
-var validHooks = [...]Hook{HookBootstrap, HookConsole, HookMiddleware, HookRoutes, HookServices, HookEvents}
+var validHooks = [...]Hook{
+	HookBootstrap,
+	HookConsole,
+	HookMiddleware,
+	HookRoutes,
+	HookServices,
+	HookEvents,
+	HookJobs,
+	HookRealtime,
+}
 
 // Hooks returns a copy of every valid hook, in CakePHP's order.
 func Hooks() []Hook { return slices.Clone(validHooks[:]) }
@@ -47,8 +59,8 @@ func (h Hook) mustValid() {
 // Plugin is a plugin of an application: a name, the directories of its
 // files, and which of its hooks are enabled. It ports the state part of
 // CakePHP's PluginInterface; the hooks themselves (bootstrap, routes,
-// middleware, console, services, events) are interfaces of the packages
-// that call them. A plugin type embeds *BasePlugin.
+// middleware, console, services, events, jobs, realtime) are interfaces of
+// the packages that call them. A plugin type embeds *BasePlugin.
 type Plugin interface {
 	// Name is the plugin's name, "Vendor/Name" for a vendored plugin.
 	Name() string

@@ -225,7 +225,7 @@ func TestPluginLoadCommand(t *testing.T) {
 		t.Fatalf("load TestPlugin = %d, err=%v, stderr=%q", code, err, errOut)
 	}
 	if code, _, errOut, err := runPluginCmd(t, cmds, nil, "plugin", "load", "TestPluginTwo",
-		"--no-bootstrap", "--no-console", "--no-middleware", "--no-routes", "--no-services"); err != nil || code != console.CodeSuccess {
+		"--no-bootstrap", "--no-console", "--no-middleware", "--no-routes", "--no-services", "--no-events", "--no-jobs", "--no-realtime"); err != nil || code != console.CodeSuccess {
 		t.Fatalf("load TestPluginTwo = %d, err=%v, stderr=%q", code, err, errOut)
 	}
 	if code, _, errOut, err := runPluginCmd(t, cmds, nil, "plugin", "load", "Company/TestPluginThree", "--only-debug", "--only-cli"); err != nil || code != console.CodeSuccess {
@@ -238,7 +238,7 @@ func TestPluginLoadCommand(t *testing.T) {
 	if !m["Company/TestPluginThree"]["onlyDebug"] || !m["Company/TestPluginThree"]["onlyCli"] {
 		t.Fatalf("TestPluginThree options = %v", m["Company/TestPluginThree"])
 	}
-	for _, hook := range []string{"bootstrap", "console", "middleware", "routes", "services"} {
+	for _, hook := range []string{"bootstrap", "console", "middleware", "routes", "services", "events", "jobs", "realtime"} {
 		if v, exists := m["TestPluginTwo"][hook]; !exists || v {
 			t.Fatalf("TestPluginTwo[%s] = %v (exists=%v), want false", hook, v, exists)
 		}

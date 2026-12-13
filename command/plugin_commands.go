@@ -166,6 +166,8 @@ func (c *PluginLoadCommand) BuildOptionParser(p *console.OptionParser) *console.
 			console.OptionConfig{Name: "no-routes", Boolean: true, Help: "Do not run the `routes()` hook."},
 			console.OptionConfig{Name: "no-services", Boolean: true, Help: "Do not run the `services()` hook."},
 			console.OptionConfig{Name: "no-events", Boolean: true, Help: "Do not run the `events()` hook."},
+			console.OptionConfig{Name: "no-jobs", Boolean: true, Help: "Do not run the `jobs()` hook."},
+			console.OptionConfig{Name: "no-realtime", Boolean: true, Help: "Do not run the `realtime()` hook."},
 		)
 }
 

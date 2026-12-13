@@ -17,6 +17,8 @@ The packages `github.com/gocake-dev/gocake/cakehttp`,
 | `MiddlewareQueue` / `Runner` | `cakehttp.NewMiddlewareQueue()` / `cakehttp.NewRunner()` |
 | `CsrfProtectionMiddleware` | `cakehttp.NewCsrfProtectionMiddleware(...)` |
 | `SecurityHeadersMiddleware` | `cakehttp.NewSecurityHeadersMiddleware()` |
+| `HealthMiddleware` | `cakehttp.NewHealthMiddleware(...)` (`/healthz`, `/readyz`) |
+| `ServerConfig.TrustedProxies` | `cakehttp.ParseTrustedProxies(...)` / `TRUSTED_PROXIES` |
 | `Session` / `Cookie` | `cakehttp.Session` / `cakehttp.Cookie` |
 | `Cake\Http\Client` | `client.New(...)` (`github.com/gocake-dev/gocake/cakehttp/client`) |
 | `Cake\Network\Socket` | `network.NewSocket(...)` (`github.com/gocake-dev/gocake/network`) |
@@ -37,6 +39,56 @@ func BuildMiddlewareStack() *cakehttp.MiddlewareQueue {
 	queue := cakehttp.NewMiddlewareQueue()
 	queue.Add(headers)
 	return queue
+}
+```
+
+## Health checks (`/healthz` and `/readyz`)
+
+`cakehttp.NewHealthMiddleware` answers `GET` and `HEAD` requests on `LivePath`
+(default `/healthz`) and `ReadyPath` (default `/readyz`) with
+`Cache-Control: no-store` JSON payloads, passing all other paths and methods
+through to `next`:
+
+- `/healthz` returns `200 OK` with `{"status":"ok"}`.
+- `/readyz` runs every named `cakehttp.HealthCheck` concurrently under
+  `Timeout` (default `5s`), returning `200 OK` with
+  `{"status":"ok","checks":{"db":"ok"}}` when all checks pass, or
+  `503 Service Unavailable` with
+  `{"status":"unhealthy","checks":{"db":"error: ..."}}` when any check fails.
+
+```go
+// AddHealthChecks registers /healthz liveness and /readyz readiness endpoints.
+func AddHealthChecks(queue *cakehttp.MiddlewareQueue, pingDB func(context.Context) error) *cakehttp.MiddlewareQueue {
+	return queue.Add(cakehttp.NewHealthMiddleware(cakehttp.HealthConfig{
+		Timeout: 2 * time.Second,
+		Checks: map[string]cakehttp.HealthCheck{
+			"db": pingDB,
+		},
+	}))
+}
+```
+
+## Trusted proxies (CIDR allowlist)
+
+In production behind a reverse proxy or load balancer, configure
+`ServerConfig.TrustedProxies` (or the `TRUSTED_PROXIES` environment variable
+with comma-separated IPs or CIDRs, parsed via `cakehttp.ParseTrustedProxies`).
+When `TrustedProxies` is non-empty, `cakehttp.Server` trusts `X-Forwarded-*`
+headers only when the peer IP (`r.RemoteAddr`) matches the allowlist (tested
+with `cakehttp.IsTrustedProxy`), ignoring spoofed headers from untrusted peers:
+
+```go
+// NewServerWithTrustedProxies configures a cakehttp.Server whose
+// X-Forwarded-* headers are honored only when the peer IP matches rawCIDRs.
+func NewServerWithTrustedProxies(app cakehttp.Application, rawCIDRs string) (*cakehttp.Server, error) {
+	prefixes, err := cakehttp.ParseTrustedProxies(rawCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	cfg := cakehttp.ServerConfig{
+		TrustedProxies: prefixes,
+	}
+	return cakehttp.NewServer(app, cfg, nil), nil
 }
 ```
 

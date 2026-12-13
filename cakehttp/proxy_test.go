@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/gocake-dev/gocake/cakehttp"
@@ -301,5 +303,147 @@ func TestServerCookiesSecureBehindTrustedProxy(t *testing.T) {
 				t.Errorf("%+v: cookie %s SameSite = %v", tc, c.Name, c.SameSite)
 			}
 		}
+	}
+}
+
+func TestParseTrustedProxies(t *testing.T) {
+	got, err := cakehttp.ParseTrustedProxies("")
+	if err != nil || got != nil {
+		t.Fatalf("empty: got (%v, %v), want (nil, nil)", got, err)
+	}
+	got, err = cakehttp.ParseTrustedProxies("   ")
+	if err != nil || got != nil {
+		t.Fatalf("whitespace: got (%v, %v), want (nil, nil)", got, err)
+	}
+
+	got, err = cakehttp.ParseTrustedProxies("10.0.0.0/8, 127.0.0.1, ::1, 192.168.1.42/24, ::ffff:172.16.0.5, 2001:db8::/32, ")
+	if err != nil {
+		t.Fatalf("valid list: %v", err)
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("127.0.0.1/32"),
+		netip.MustParsePrefix("::1/128"),
+		netip.MustParsePrefix("192.168.1.0/24"),
+		netip.MustParsePrefix("172.16.0.5/32"),
+		netip.MustParsePrefix("2001:db8::/32"),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ParseTrustedProxies = %v, want %v", got, want)
+	}
+
+	for _, bad := range []string{"not-an-ip", "10.0.0.0/33", "10.0.0.1,invalid", "127.0.0.1:8080", "2001:db8::/129"} {
+		if _, err := cakehttp.ParseTrustedProxies(bad); err == nil {
+			t.Errorf("ParseTrustedProxies(%q) succeeded, want error", bad)
+		}
+	}
+}
+
+func TestIsTrustedProxy(t *testing.T) {
+	prefixes, err := cakehttp.ParseTrustedProxies("10.0.0.0/8,127.0.0.1,2001:db8::/32")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		remoteAddr string
+		prefixes   []netip.Prefix
+		want       bool
+	}{
+		{"10.1.2.3:54321", prefixes, true},
+		{"10.1.2.3", prefixes, true},
+		{"127.0.0.1:8080", prefixes, true},
+		{"[::ffff:127.0.0.1]:8080", prefixes, true},
+		{"[2001:db8::42]:443", prefixes, true},
+		{"2001:db8::42", prefixes, true},
+		{"198.51.100.10:54321", prefixes, false},
+		{"[::1]:54321", prefixes, false},
+		{"", prefixes, false},
+		{"not-an-ip:1234", prefixes, false},
+		{"10.1.2.3:54321", nil, false},
+	}
+	for _, tc := range cases {
+		if got := cakehttp.IsTrustedProxy(tc.remoteAddr, tc.prefixes); got != tc.want {
+			t.Errorf("IsTrustedProxy(%q, %v) = %v, want %v", tc.remoteAddr, tc.prefixes, got, tc.want)
+		}
+	}
+}
+
+func TestServerTrustedProxiesSecurity(t *testing.T) {
+	proxies, err := cakehttp.ParseTrustedProxies("10.0.0.0/8,127.0.0.1,2001:db8::/32")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type observed struct {
+		trustProxy bool
+		isSecure   bool
+		clientIP   string
+		host       string
+	}
+	var got observed
+	app := &middlewareApp{handle: func(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
+		got = observed{
+			trustProxy: req.TrustProxy(),
+			isSecure:   req.IsSecure(),
+			clientIP:   req.ClientIP(),
+			host:       req.Host(),
+		}
+		req.Session().Write("seen", true)
+		return cakehttp.NewResponse(), nil
+	}}
+
+	// Even if TrustProxy is true, TrustedProxies restricts trust to matching CIDRs.
+	srv := cakehttp.NewServer(app, cakehttp.ServerConfig{
+		TrustProxy:     true,
+		TrustedProxies: proxies,
+	}, nil)
+
+	newSpoofedReq := func(remoteAddr, xff string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "http://app.example/", nil)
+		r.RemoteAddr = remoteAddr
+		r.Header.Set("X-Forwarded-Proto", "https")
+		r.Header.Set("X-Forwarded-For", xff)
+		r.Header.Set("X-Forwarded-Host", "evil.example")
+		return r
+	}
+
+	// Untrusted peer IP: spoofed X-Forwarded-* headers must be ignored and cookies stay non-Secure.
+	resp := serve(t, srv, newSpoofedReq("198.51.100.77:54321", "1.2.3.4"))
+	if got.trustProxy || got.isSecure || got.clientIP != "198.51.100.77" || got.host != "app.example" {
+		t.Fatalf("untrusted peer observed = %+v, want trustProxy=false, isSecure=false, clientIP=198.51.100.77, host=app.example", got)
+	}
+	for _, c := range resp.Cookies() {
+		if c.Secure {
+			t.Errorf("untrusted peer got Secure cookie %s", c.Name)
+		}
+	}
+
+	// Trusted IPv4 CIDR peer: forwarded headers are honored and session cookie is Secure.
+	resp = serve(t, srv, newSpoofedReq("10.20.30.40:54321", "1.2.3.4"))
+	if !got.trustProxy || !got.isSecure || got.clientIP != "1.2.3.4" || got.host != "evil.example" {
+		t.Fatalf("trusted IPv4 peer observed = %+v", got)
+	}
+	if len(resp.Cookies()) == 0 || !resp.Cookies()[0].Secure {
+		t.Fatalf("trusted IPv4 peer expected Secure session cookie, got %v", resp.Cookies())
+	}
+
+	// Trusted multi-hop X-Forwarded-For skips trusted proxy hops and picks the client IP.
+	_ = serve(t, srv, newSpoofedReq("127.0.0.1:41000", "203.0.113.9, 10.9.8.7"))
+	if got.clientIP != "203.0.113.9" {
+		t.Fatalf("multi-hop clientIP = %q, want 203.0.113.9", got.clientIP)
+	}
+
+	// Trusted IPv6 CIDR peer is also honored.
+	_ = serve(t, srv, newSpoofedReq("[2001:db8::99]:443", "203.0.113.55"))
+	if !got.trustProxy || !got.isSecure || got.clientIP != "203.0.113.55" {
+		t.Fatalf("trusted IPv6 peer observed = %+v", got)
+	}
+
+	// Backwards compatibility: empty TrustedProxies falls back to TrustProxy.
+	legacySrv := cakehttp.NewServer(app, cakehttp.ServerConfig{TrustProxy: true}, nil)
+	_ = serve(t, legacySrv, newSpoofedReq("198.51.100.77:54321", "1.2.3.4"))
+	if !got.trustProxy || !got.isSecure || got.clientIP != "1.2.3.4" {
+		t.Fatalf("legacy TrustProxy=true observed = %+v", got)
 	}
 }

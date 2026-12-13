@@ -383,7 +383,7 @@ func TestBasePluginOptions(t *testing.T) {
 		HookRoutes: false, HookBootstrap: false, HookConsole: false, HookMiddleware: false, HookServices: true,
 	}})
 	for _, hook := range Hooks() {
-		want := hook == HookServices || hook == HookEvents
+		want := hook == HookServices || hook == HookEvents || hook == HookJobs || hook == HookRealtime
 		if got := p.IsEnabled(hook); got != want {
 			t.Errorf("IsEnabled(%s) = %v", hook, got)
 		}

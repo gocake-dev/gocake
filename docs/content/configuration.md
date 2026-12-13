@@ -278,8 +278,8 @@ loads a plugin only when the setting `debug` is true, `OnlyCLI` only in a
 console command, and `Optional` skips a plugin that is not installed
 instead of failing with `core.ErrMissingPlugin`. Each plugin can switch
 its hooks (`core.HookBootstrap`, `HookRoutes`, `HookMiddleware`,
-`HookConsole`, `HookServices`, `HookEvents`) on and off; `With(hook)`
-yields the plugins that have that hook on.
+`HookConsole`, `HookServices`, `HookEvents`, `HookJobs`, `HookRealtime`) on and
+off; `With(hook)` yields the plugins that have that hook on.
 
 ```go
 // AuditPlugin is a plugin with a type of its own. Registering it makes it
