@@ -3,9 +3,13 @@ package authn
 
 import (
 	"context"
+	"time"
 
 	"github.com/gocake-dev/gocake/authentication"
 	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/database"
+	"github.com/gocake-dev/gocake/jobs"
+	"github.com/gocake-dev/gocake/mailer"
 	"github.com/gocake-dev/gocake/migrations"
 	"github.com/gocake-dev/gocake/orm"
 )
@@ -95,4 +99,41 @@ func NewOAuth2ServiceProvider(users *orm.Table[User], clientID, clientSecret str
 		return svc
 	}
 	return provider, client, nil
+}
+
+// AccountUser is an ORM-backed user entity supporting email verification and password reset.
+type AccountUser struct {
+	orm.Entity
+	ID              int        `json:"id" orm:"id"`
+	Email           string     `json:"email" orm:"email"`
+	PasswordHash    string     `json:"-" orm:"password_hash"`
+	EmailVerifiedAt *time.Time `json:"email_verified_at" orm:"email_verified_at"`
+}
+
+// SetupAccountFlows configures the hashed token store, cleanup job, and turnkey
+// email verification and password reset FlowService backed by jobs and mailer.
+func SetupAccountFlows(
+	ctx context.Context,
+	conn *database.Connection,
+	users *orm.Table[AccountUser],
+	transport mailer.Transport,
+	reg *jobs.Registry,
+	invalidate func(context.Context, string) error,
+) (*authentication.TokenStore, *authentication.FlowService, error) {
+	if err := authentication.EnsureTokenSchema(ctx, conn); err != nil {
+		return nil, nil, err
+	}
+	store := authentication.NewTokenStore(conn)
+	authentication.RegisterTokenCleanupJob(reg, store)
+
+	flows := authentication.NewFlowService(authentication.FlowConfig{
+		Tokens:             store,
+		Users:              authentication.NewORMFlowUserAdapter(users, authentication.ORMFlowUserConfig{}),
+		Transport:          transport,
+		FromEmail:          "noreply@example.com",
+		Queue:              jobs.NewQueue(conn),
+		SessionInvalidator: authentication.SessionInvalidatorFunc(invalidate),
+	})
+	flows.RegisterEmailJob(reg)
+	return store, flows, nil
 }
