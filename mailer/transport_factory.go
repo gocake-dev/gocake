@@ -22,7 +22,7 @@ type TransportRegistry struct {
 }
 
 // NewTransportRegistry returns a registry pre-populated with the built-in
-// Debug, Mail, and Smtp transport builders.
+// Debug, Mail, Smtp, Resend, SendGrid, Postmark, and Memory transport builders.
 func NewTransportRegistry() *TransportRegistry {
 	r := &TransportRegistry{
 		loaded:   map[string]Transport{},
@@ -41,6 +41,18 @@ func (r *TransportRegistry) registerBuiltins() {
 	}
 	r.builders["smtp"] = func(cfg map[string]any) (Transport, error) {
 		return NewSmtpTransport(cfg), nil
+	}
+	r.builders["resend"] = func(cfg map[string]any) (Transport, error) {
+		return NewResendTransport(cfg), nil
+	}
+	r.builders["sendgrid"] = func(cfg map[string]any) (Transport, error) {
+		return NewSendGridTransport(cfg), nil
+	}
+	r.builders["postmark"] = func(cfg map[string]any) (Transport, error) {
+		return NewPostmarkTransport(cfg), nil
+	}
+	r.builders["memory"] = func(cfg map[string]any) (Transport, error) {
+		return NewMemoryTransport(cfg), nil
 	}
 }
 
@@ -139,9 +151,13 @@ func (r *TransportRegistry) Reset() *TransportRegistry {
 }
 
 var transportDSNClassMap = map[string]string{
-	"debug": "Debug",
-	"mail":  "Mail",
-	"smtp":  "Smtp",
+	"debug":    "Debug",
+	"mail":     "Mail",
+	"smtp":     "Smtp",
+	"resend":   "Resend",
+	"sendgrid": "SendGrid",
+	"postmark": "Postmark",
+	"memory":   "Memory",
 }
 
 // TransportFactoryStore manages named transport configurations and their
