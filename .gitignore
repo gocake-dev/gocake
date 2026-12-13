@@ -17,3 +17,7 @@ tmp/
 
 # Local editor / AI tooling
 .claude/
+
+# Worktree-isolated issue harness state and checkouts
+/.ralph/
+/.worktrees/
