@@ -1,9 +1,11 @@
 package authentication_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -722,4 +724,112 @@ func TestFlowServicePasswordResetRevokesAllUserTokens3DB(t *testing.T) {
 			t.Fatalf("other user API token should remain valid, got %v", err)
 		}
 	})
+}
+
+type failingFlowTransport struct {
+	err error
+}
+
+func (f failingFlowTransport) Send(context.Context, *mailer.Message) (mailer.SendResult, error) {
+	return mailer.SendResult{}, f.err
+}
+
+type stubFlowUserAdapter struct {
+	user *authentication.FlowUser
+	err  error
+}
+
+func (a stubFlowUserAdapter) FindUserByEmail(context.Context, string) (*authentication.FlowUser, error) {
+	return a.user, a.err
+}
+
+func (a stubFlowUserAdapter) FindUserByID(context.Context, string) (*authentication.FlowUser, error) {
+	return a.user, a.err
+}
+
+func (a stubFlowUserAdapter) MarkEmailVerified(context.Context, string) error { return nil }
+
+func (a stubFlowUserAdapter) UpdatePasswordHash(context.Context, string, string) error { return nil }
+
+func TestFlowServiceRequestPasswordResetTimingAndErrorUniformity(t *testing.T) {
+	ctx := context.Background()
+	conn, users := setupFlowTestDB(t, "sqlite", "sqlite:///"+t.TempDir()+"/uniform.sqlite")
+
+	user := &flowTestUser{Email: "existing@example.com", PasswordHash: "hash"}
+	if ok, err := users.Save(ctx, user); err != nil || !ok {
+		t.Fatal(err)
+	}
+
+	store := authentication.NewTokenStore(conn)
+	adapter := authentication.NewORMFlowUserAdapter(users, authentication.ORMFlowUserConfig{})
+
+	// 1. Dummy work runs when user == nil and does NOT run redundantly when user != nil.
+	hasher := &recordingHasher{ok: false}
+	tr := mailer.NewMemoryTransport()
+	flows := authentication.NewFlowService(authentication.FlowConfig{
+		Tokens:         store,
+		Users:          adapter,
+		PasswordHasher: hasher,
+		Transport:      tr,
+		FromEmail:      "noreply@example.com",
+		BaseURL:        "https://app.example.com",
+	})
+
+	if err := flows.RequestPasswordReset(ctx, "existing@example.com"); err != nil {
+		t.Fatalf("existing user RequestPasswordReset: %v", err)
+	}
+	if len(hasher.checks) != 0 {
+		t.Fatalf("expected 0 dummy hash checks for existing user, got %d", len(hasher.checks))
+	}
+	tr.AssertCount(t, 1)
+
+	if err := flows.RequestPasswordReset(ctx, "missing@example.com"); err != nil {
+		t.Fatalf("missing user RequestPasswordReset: %v", err)
+	}
+	if len(hasher.checks) != 1 {
+		t.Fatalf("expected 1 dummy hash check for missing user, got %d", len(hasher.checks))
+	}
+	tr.AssertCount(t, 1)
+
+	// Empty email still fails validation before user lookup.
+	if err := flows.RequestPasswordReset(ctx, "   "); !errors.Is(err, authentication.ErrInvalidEmail) {
+		t.Fatalf("empty email err = %v, want ErrInvalidEmail", err)
+	}
+
+	// 2. Email delivery failure on existing user returns nil and logs error server-side.
+	var deliveryLogs bytes.Buffer
+	deliveryErr := errors.New("smtp connection refused")
+	failingFlows := authentication.NewFlowService(authentication.FlowConfig{
+		Tokens:    store,
+		Users:     adapter,
+		Transport: failingFlowTransport{err: deliveryErr},
+		BaseURL:   "https://app.example.com",
+		Logger:    slog.New(slog.NewTextHandler(&deliveryLogs, nil)),
+	})
+	if err := failingFlows.RequestPasswordReset(ctx, "existing@example.com"); err != nil {
+		t.Fatalf("delivery failure RequestPasswordReset err = %v, want nil", err)
+	}
+	if !strings.Contains(deliveryLogs.String(), deliveryErr.Error()) {
+		t.Fatalf("expected logged delivery error %q, got %q", deliveryErr.Error(), deliveryLogs.String())
+	}
+
+	// 3. Invalid stored recipient email on existing user returns nil and logs error server-side.
+	var recipientLogs bytes.Buffer
+	invalidRecipientFlows := authentication.NewFlowService(authentication.FlowConfig{
+		Tokens: store,
+		Users: stubFlowUserAdapter{user: &authentication.FlowUser{
+			ID:    "42",
+			Email: "not-a-valid-email",
+		}},
+		Transport: tr,
+		BaseURL:   "https://app.example.com",
+		Logger:    slog.New(slog.NewTextHandler(&recipientLogs, nil)),
+	})
+	if err := invalidRecipientFlows.RequestPasswordReset(ctx, "lookup@example.com"); err != nil {
+		t.Fatalf("invalid stored recipient RequestPasswordReset err = %v, want nil", err)
+	}
+	tr.AssertCount(t, 1)
+	if !strings.Contains(recipientLogs.String(), "invalid recipient email") {
+		t.Fatalf("expected logged invalid recipient error, got %q", recipientLogs.String())
+	}
 }

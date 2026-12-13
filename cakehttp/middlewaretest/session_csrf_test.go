@@ -180,16 +180,35 @@ func TestSessionCsrfInvalidConfigAndSkip(t *testing.T) {
 	}
 
 	// testConfigurationCookieCreate
-	mCustom := cakehttp.NewSessionCsrfProtectionMiddleware(cakehttp.SessionCsrfConfig{Key: "csrf"})
+	mCustom := cakehttp.NewSessionCsrfProtectionMiddleware(cakehttp.SessionCsrfConfig{Key: "_custom_csrf"})
 	srGet := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "/", nil)).WithAttribute("webroot", "/dir/")
-	if _, err := mCustom.Process(srGet, okHandler); err != nil {
+	var customAttrReq *cakehttp.ServerRequest
+	if _, err := mCustom.Process(srGet, cakehttp.HandlerFunc(func(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
+		customAttrReq = req
+		return cakehttp.NewResponse(), nil
+	})); err != nil {
 		t.Fatalf("custom key GET: %v", err)
 	}
 	if srGet.Session().Read("csrfToken") != nil {
 		t.Fatal("default csrfToken key should be empty")
 	}
-	if tok, _ := srGet.Session().Read("csrf").(string); tok == "" || !base64Re.MatchString(tok) {
-		t.Fatalf("custom csrf key token = %q", tok)
+	if _, hasDefaultAttr := customAttrReq.Attribute("csrfToken"); hasDefaultAttr {
+		t.Fatal("default csrfToken request attribute should not be set when custom Key is configured")
+	}
+	customTok, _ := srGet.Session().Read("_custom_csrf").(string)
+	if customTok == "" || !base64Re.MatchString(customTok) {
+		t.Fatalf("custom _custom_csrf key token = %q", customTok)
+	}
+	customAttr, hasCustomAttr := customAttrReq.Attribute("_custom_csrf")
+	customAttrStr, _ := customAttr.(string)
+	if !hasCustomAttr || customAttrStr == "" || customAttrStr == customTok {
+		t.Fatalf("custom _custom_csrf request attribute = %q (exists=%v)", customAttrStr, hasCustomAttr)
+	}
+	srPostWithCustomAttr := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodPost, "/", nil)).
+		WithSession(srGet.Session()).
+		WithParsedBody(map[string]any{"_csrfToken": customAttrStr})
+	if _, err := mCustom.Process(srPostWithCustomAttr, okHandler); err != nil {
+		t.Fatalf("POST with custom key salted attribute failed: %v", err)
 	}
 
 	// testConfigurationValidate

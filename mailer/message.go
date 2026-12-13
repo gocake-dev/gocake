@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"net/mail"
@@ -150,9 +151,10 @@ type Message struct {
 	attachmentOrder []string
 	attachments     map[string]Attachment
 
-	boundary     string
-	priority     *int
-	emailPattern *string
+	boundary           string
+	priority           *int
+	emailPattern       *string
+	maxAttachmentBytes int64
 }
 
 // NewMessage constructs a Message with default settings and applies any
@@ -226,6 +228,7 @@ func (m *Message) Reset() *Message {
 	m.attachments = map[string]Attachment{}
 	m.boundary = ""
 	m.emailPattern = &defaultPattern
+	m.maxAttachmentBytes = 0
 	return m
 }
 
@@ -1401,6 +1404,23 @@ func (m *Message) AddAttachment(source any, name, mimetype, contentID string, co
 	return m.AddAttachments(att)
 }
 
+// SetMaxAttachmentBytes overrides the per-attachment raw byte size limit
+// enforced when Message.MarshalJSON embeds attachments. Non-positive values
+// revert to DefaultMaxSerializedAttachmentBytes.
+func (m *Message) SetMaxAttachmentBytes(limit int64) *Message {
+	m.maxAttachmentBytes = limit
+	return m
+}
+
+// MaxAttachmentBytes returns the effective per-attachment raw byte limit
+// enforced by Message.MarshalJSON.
+func (m *Message) MaxAttachmentBytes() int64 {
+	if m.maxAttachmentBytes > 0 {
+		return m.maxAttachmentBytes
+	}
+	return DefaultMaxSerializedAttachmentBytes
+}
+
 // GetAttachments returns a copy of all attachments keyed by filename.
 func (m *Message) GetAttachments() map[string]Attachment {
 	out := make(map[string]Attachment, len(m.attachments))
@@ -1588,20 +1608,105 @@ func (m *Message) generateMessage() []string {
 	return msg
 }
 
-func readAttachmentBase64(att Attachment) string {
+func readAttachmentBase64(att Attachment, maxBytes int64) (string, error) {
 	if att.Data != "" {
-		return att.Data
+		if maxBytes > 0 {
+			if maxBytes <= (math.MaxInt64-16)/2 && int64(len(att.Data)) > maxBytes*2+16 {
+				return "", fmt.Errorf("%w: %q exceeds %d bytes", ErrAttachmentTooLarge, att.Name, maxBytes)
+			}
+			if base64DecodedSize(att.Data) > maxBytes {
+				return "", fmt.Errorf("%w: %q exceeds %d bytes", ErrAttachmentTooLarge, att.Name, maxBytes)
+			}
+		}
+		return att.Data, nil
+	}
+	if len(att.RawData) > 0 {
+		if maxBytes > 0 && int64(len(att.RawData)) > maxBytes {
+			return "", fmt.Errorf("%w: %q exceeds %d bytes", ErrAttachmentTooLarge, att.Name, maxBytes)
+		}
+		return chunkSplitBase64(att.RawData, 76, "\r\n"), nil
 	}
 	var raw []byte
 	if att.Uploaded != nil {
-		if rc, err := att.Uploaded.Open(); err == nil {
-			defer func() { _ = rc.Close() }()
-			raw, _ = io.ReadAll(rc)
+		rc, err := att.Uploaded.Open()
+		if err != nil {
+			return "", fmt.Errorf("mailer: open attachment %q: %w", att.Name, err)
+		}
+		defer func() { _ = rc.Close() }()
+		raw, err = readAllWithLimit(rc, maxBytes, att.Name)
+		if err != nil {
+			return "", err
 		}
 	} else if att.File != "" {
-		raw, _ = os.ReadFile(att.File)
+		f, err := os.Open(att.File)
+		if err != nil {
+			return "", fmt.Errorf("mailer: open attachment %q: %w", att.Name, err)
+		}
+		defer func() { _ = f.Close() }()
+		if maxBytes > 0 {
+			if info, statErr := f.Stat(); statErr == nil && info.Size() > maxBytes {
+				return "", fmt.Errorf("%w: %q is %d bytes (limit %d)", ErrAttachmentTooLarge, att.Name, info.Size(), maxBytes)
+			}
+		}
+		raw, err = readAllWithLimit(f, maxBytes, att.Name)
+		if err != nil {
+			return "", err
+		}
 	}
-	return chunkSplitBase64(raw, 76, "\r\n")
+	return chunkSplitBase64(raw, 76, "\r\n"), nil
+}
+
+func readAllWithLimit(r io.Reader, maxBytes int64, name string) ([]byte, error) {
+	if maxBytes <= 0 {
+		raw, err := io.ReadAll(r)
+		if err != nil {
+			return nil, fmt.Errorf("mailer: read attachment %q: %w", name, err)
+		}
+		return raw, nil
+	}
+	limit := maxBytes
+	if limit < math.MaxInt64 {
+		limit++
+	}
+	raw, err := io.ReadAll(io.LimitReader(r, limit))
+	if err != nil {
+		return nil, fmt.Errorf("mailer: read attachment %q: %w", name, err)
+	}
+	if int64(len(raw)) > maxBytes {
+		return nil, fmt.Errorf("%w: %q exceeds %d bytes", ErrAttachmentTooLarge, name, maxBytes)
+	}
+	return raw, nil
+}
+
+func base64DecodedSize(encoded string) int64 {
+	var nonWS int64
+	var trailingEq int64
+	for i := range len(encoded) {
+		c := encoded[i]
+		if c == '\r' || c == '\n' || c == ' ' || c == '\t' {
+			continue
+		}
+		nonWS++
+		if c == '=' {
+			trailingEq++
+		} else {
+			trailingEq = 0
+		}
+	}
+	if nonWS == 0 {
+		return 0
+	}
+	if nonWS%4 != 0 {
+		return (nonWS * 3) / 4
+	}
+	if trailingEq > 2 {
+		trailingEq = 2
+	}
+	decoded := (nonWS / 4) * 3
+	if decoded > trailingEq {
+		return decoded - trailingEq
+	}
+	return 0
 }
 
 func stripCRLF(s string) string {
@@ -1674,7 +1779,7 @@ func (m *Message) attachFiles(boundary string) []string {
 		if att.ContentID != "" {
 			continue
 		}
-		data := readAttachmentBase64(att)
+		data, _ := readAttachmentBase64(att, m.maxAttachmentBytes)
 		hasDisp := att.ContentDisposition == nil || *att.ContentDisposition
 		disp := ""
 		fn := ""
@@ -1696,7 +1801,7 @@ func (m *Message) attachInlineFiles(boundary string) []string {
 		if att.ContentID == "" {
 			continue
 		}
-		data := readAttachmentBase64(att)
+		data, _ := readAttachmentBase64(att, m.maxAttachmentBytes)
 		msg = append(msg, "--"+boundary)
 		msg = append(msg, formatAttachmentPart("inline", name, att.Mimetype, att.ContentID, data, m.GetHeaderCharset()))
 		msg = append(msg, "")
@@ -2046,12 +2151,17 @@ type serializedMessage struct {
 // MarshalJSON serializes the message's persistent properties to JSON, embedding
 // file attachment contents as base64 data (CakePHP's Message::jsonSerialize).
 func (m *Message) MarshalJSON() ([]byte, error) {
+	maxBytes := m.MaxAttachmentBytes()
 	atts := make([]Attachment, 0, len(m.attachmentOrder))
 	for _, name := range m.attachmentOrder {
 		att := m.attachments[name]
+		data, err := readAttachmentBase64(att, maxBytes)
+		if err != nil {
+			return nil, err
+		}
 		cp := Attachment{
 			Name:               name,
-			Data:               readAttachmentBase64(att),
+			Data:               data,
 			Mimetype:           att.Mimetype,
 			ContentID:          att.ContentID,
 			ContentDisposition: att.ContentDisposition,

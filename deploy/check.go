@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"strconv"
@@ -230,6 +231,20 @@ var placeholderSaltSubstrings = []string{
 	"dummy-salt",
 	"sample-salt",
 	"your-secret",
+	"secret-salt",
+	"secret_salt",
+	"salt-secret",
+	"app-secret",
+	"app_secret",
+	"prod-salt",
+	"prod_salt",
+	"production-salt",
+	"default-salt",
+	"local-salt",
+	"demo-salt",
+	"staging-salt",
+	"my-secret",
+	"my_secret",
 }
 
 var placeholderSaltTokens = map[string]bool{
@@ -257,13 +272,61 @@ var placeholderSaltTokens = map[string]bool{
 	"insecure":    true,
 	"temp":        true,
 	"tmp":         true,
+	"app":         true,
+	"application": true,
+	"prod":        true,
+	"production":  true,
+	"for":         true,
+	"use":         true,
+	"only":        true,
+	"in":          true,
+	"this":        true,
+	"is":          true,
+	"a":           true,
+	"an":          true,
+	"the":         true,
+	"to":          true,
+	"with":        true,
+	"of":          true,
+	"and":         true,
+	"or":          true,
+	"must":        true,
+	"be":          true,
+	"at":          true,
+	"least":       true,
+	"bytes":       true,
+	"chars":       true,
+	"random":      true,
+	"unique":      true,
+	"string":      true,
+	"replace":     true,
+	"insert":      true,
+	"do":          true,
+	"not":         true,
+	"set":         true,
+	"env":         true,
+	"fallback":    true,
+	"demo":        true,
+	"staging":     true,
+	"password":    true,
+	"passphrase":  true,
+	"token":       true,
+	"auth":        true,
+	"cookie":      true,
+	"session":     true,
+	"signing":     true,
+	"hmac":        true,
 	"123":         true,
 	"1234":        true,
 	"12345":       true,
 	"123456":      true,
 }
 
-const sequentialASCII = "0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdef"
+const (
+	sequentialASCII                   = "0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdef"
+	minSecuritySaltEntropyBitsPerChar = 3.2
+	minSecuritySaltTotalEntropyBits   = 110.0
+)
 
 func placeholderSaltReason(salt string) string {
 	lower := strings.ToLower(salt)
@@ -284,8 +347,19 @@ func placeholderSaltReason(salt string) string {
 	tokens := strings.FieldsFunc(lower, func(r rune) bool {
 		return r == '-' || r == '_' || r == '.' || r == '/' || r == ':' || r == ' '
 	})
-	if len(tokens) > 0 && allPlaceholderTokens(tokens) {
-		return "composed solely of placeholder words"
+	if len(tokens) > 0 {
+		placeholderCount := countPlaceholderTokens(tokens)
+		if placeholderCount == len(tokens) {
+			return "composed solely of placeholder words"
+		}
+		if placeholderCount >= 2 && placeholderCount*2 >= len(tokens) {
+			return "composed mostly of placeholder words"
+		}
+	}
+	bitsPerChar := shannonEntropyBitsPerChar(salt)
+	totalBits := bitsPerChar * float64(len(salt))
+	if bitsPerChar < minSecuritySaltEntropyBitsPerChar || totalBits < minSecuritySaltTotalEntropyBits {
+		return fmt.Sprintf("insufficient entropy (%.1f bits/char, %.0f total bits)", bitsPerChar, totalBits)
 	}
 	return ""
 }
@@ -323,13 +397,34 @@ func hasRepeatingPattern(s string, maxPeriod int) bool {
 	return false
 }
 
-func allPlaceholderTokens(tokens []string) bool {
+func countPlaceholderTokens(tokens []string) int {
+	count := 0
 	for _, tok := range tokens {
-		if !placeholderSaltTokens[tok] {
-			return false
+		if placeholderSaltTokens[tok] {
+			count++
 		}
 	}
-	return true
+	return count
+}
+
+func shannonEntropyBitsPerChar(s string) float64 {
+	if len(s) == 0 {
+		return 0
+	}
+	var counts [256]int
+	for i := range len(s) {
+		counts[s[i]]++
+	}
+	n := float64(len(s))
+	var entropy float64
+	for _, c := range counts {
+		if c == 0 {
+			continue
+		}
+		p := float64(c) / n
+		entropy -= p * math.Log2(p)
+	}
+	return entropy
 }
 
 func checkFullBaseURL(lookup func(string) (string, bool)) CheckItem {

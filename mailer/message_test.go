@@ -1,6 +1,7 @@
 package mailer_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -1408,5 +1409,126 @@ func TestMessageSerialization(t *testing.T) {
 	body := restored.GetBodyString()
 	if !strings.Contains(body, "text message") || !strings.Contains(body, "<strong>html message</strong>") {
 		t.Fatalf("restored body missing parts:\n%s", body)
+	}
+}
+
+type failingUploadedFile struct {
+	name    string
+	openErr error
+	readErr error
+}
+
+func (f failingUploadedFile) ClientFilename() string  { return f.name }
+func (f failingUploadedFile) ClientMediaType() string { return "application/octet-stream" }
+func (f failingUploadedFile) Open() (io.ReadCloser, error) {
+	if f.openErr != nil {
+		return nil, f.openErr
+	}
+	return failingReadCloser{err: f.readErr}, nil
+}
+
+type failingReadCloser struct {
+	err error
+}
+
+func (r failingReadCloser) Read([]byte) (int, error) { return 0, r.err }
+func (r failingReadCloser) Close() error             { return nil }
+
+func TestMessageMarshalJSONAttachmentErrorsAndSizeLimit(t *testing.T) {
+	if mailer.DefaultMaxSerializedAttachmentBytes != 10*1024*1024 {
+		t.Fatalf("DefaultMaxSerializedAttachmentBytes = %d, want 10 MiB", mailer.DefaultMaxSerializedAttachmentBytes)
+	}
+
+	// 1. Missing attachment file removed after SetAttachments returns error from MarshalJSON.
+	dir := t.TempDir()
+	path := writeTempFile(t, dir, "gone.txt", "hello")
+	mMissing, err := mailer.NewMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mMissing.SetAttachments(mailer.Attachment{File: path}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(mMissing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("MarshalJSON with removed file = %v, want os.ErrNotExist", err)
+	}
+
+	// 2. Uploaded.Open() failure propagates from MarshalJSON.
+	openErr := errors.New("upload open boom")
+	mOpenFail, _ := mailer.NewMessage()
+	if _, err := mOpenFail.SetAttachments(mailer.Attachment{
+		Uploaded: failingUploadedFile{name: "openfail.bin", openErr: openErr},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(mOpenFail); !errors.Is(err, openErr) {
+		t.Fatalf("MarshalJSON with failing Uploaded.Open = %v, want %v", err, openErr)
+	}
+
+	// 3. Uploaded Read() failure propagates from MarshalJSON.
+	readErr := errors.New("upload read boom")
+	mReadFail, _ := mailer.NewMessage()
+	if _, err := mReadFail.SetAttachments(mailer.Attachment{
+		Uploaded: failingUploadedFile{name: "readfail.bin", readErr: readErr},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(mReadFail); !errors.Is(err, readErr) {
+		t.Fatalf("MarshalJSON with failing Uploaded.Read = %v, want %v", err, readErr)
+	}
+
+	// 4. Oversized attachments fail with ErrAttachmentTooLarge across File, Uploaded, and RawData/Data;
+	//    exact-limit attachments succeed.
+	const limit = 64
+	exactFile := writeTempFile(t, dir, "exact.bin", strings.Repeat("a", limit))
+	bigFile := writeTempFile(t, dir, "big.bin", strings.Repeat("b", limit+1))
+
+	mExact, _ := mailer.NewMessage()
+	mExact.SetMaxAttachmentBytes(limit)
+	if _, err := mExact.SetAttachments(
+		mailer.Attachment{File: exactFile},
+		mailer.Attachment{Uploaded: mailer.NewUploadedBytes(bytes.Repeat([]byte("c"), limit), "exact-up.bin", "application/octet-stream")},
+		mailer.Attachment{Name: "exact-raw.bin", RawData: bytes.Repeat([]byte("d"), limit)},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(mExact); err != nil {
+		t.Fatalf("MarshalJSON at exact limit failed: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		att  mailer.Attachment
+	}{
+		{
+			name: "file_over_limit",
+			att:  mailer.Attachment{File: bigFile},
+		},
+		{
+			name: "uploaded_over_limit",
+			att:  mailer.Attachment{Uploaded: mailer.NewUploadedBytes(bytes.Repeat([]byte("x"), limit+1), "big-up.bin", "application/octet-stream")},
+		},
+		{
+			name: "rawdata_over_limit",
+			att:  mailer.Attachment{Name: "big-raw.bin", RawData: bytes.Repeat([]byte("y"), limit+1)},
+		},
+		{
+			name: "data_over_limit",
+			att:  mailer.Attachment{Name: "big-data.bin", Data: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("z"), limit+1))},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg, _ := mailer.NewMessage()
+			msg.SetMaxAttachmentBytes(limit)
+			if _, err := msg.SetAttachments(tc.att); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := json.Marshal(msg); !errors.Is(err, mailer.ErrAttachmentTooLarge) {
+				t.Fatalf("MarshalJSON(%s) = %v, want ErrAttachmentTooLarge", tc.name, err)
+			}
+		})
 	}
 }
