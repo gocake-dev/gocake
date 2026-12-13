@@ -42,7 +42,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v7
         with:
-          version: latest
+          version: v2.16.0
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
@@ -66,13 +66,13 @@ jobs:
           --health-retries=10
 
       mysql:
-        image: mysql:8.4
+        image: mariadb:11.4
         env:
-          MYSQL_ROOT_PASSWORD: gocake
+          MARIADB_ROOT_PASSWORD: gocake
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pgocake --silent"
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=15

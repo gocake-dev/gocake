@@ -436,7 +436,7 @@ func (r *RedisEngine) buildClientOptions() (*redis.Options, error) {
 		if (r.allowSelfSigned != nil && *r.allowSelfSigned) ||
 			(r.verifyPeer != nil && !*r.verifyPeer) ||
 			(r.verifyPeerName != nil && !*r.verifyPeerName) {
-			tlsCfg.InsecureSkipVerify = true
+			tlsCfg.InsecureSkipVerify = true //nolint:gosec // caller explicitly disabled TLS peer/hostname verification
 		}
 		opts.TLSConfig = tlsCfg
 	}

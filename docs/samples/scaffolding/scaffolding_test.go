@@ -13,7 +13,7 @@ func TestNewTicketsAPI(t *testing.T) {
 		Table: "tickets",
 	})
 	ctrl := scaffolding.NewTicketsAPI(tickets, nil)
-	if ctrl == nil || ctrl.Scaffold == nil || !ctrl.Scaffold.JSON {
+	if ctrl == nil || ctrl.Scaffold == nil || !ctrl.JSON {
 		t.Fatalf("expected JSON API scaffold controller")
 	}
 }

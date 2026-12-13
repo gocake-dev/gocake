@@ -270,10 +270,10 @@ func (s *Socket) makeTLSConfig(host string, minVer uint16) *tls.Config {
 	}
 	if sslMap, ok := sslCtx["ssl"].(map[string]any); ok {
 		if vp, ok := sslMap["verify_peer"].(bool); ok && !vp {
-			cfg.InsecureSkipVerify = true
+			cfg.InsecureSkipVerify = true //nolint:gosec // caller explicitly disabled TLS peer verification
 		}
 		if allowSelf, ok := sslMap["allow_self_signed"].(bool); ok && allowSelf {
-			cfg.InsecureSkipVerify = true
+			cfg.InsecureSkipVerify = true //nolint:gosec // caller explicitly allowed self-signed TLS certificates
 		}
 		if cn, ok := sslMap["CN_match"].(string); ok && cn != "" {
 			cfg.ServerName = cn
