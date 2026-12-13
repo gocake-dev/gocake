@@ -509,23 +509,9 @@ func (w *Worker) claimBatch(ctx context.Context, limit int) ([]*Job, error) {
 			selectArgs = append(selectArgs, queueArgs...)
 			selectArgs = append(selectArgs, StatePending, StateRetryable, nowText, limit)
 
-			rows, err := w.conn.Query(txCtx, selectBase, selectArgs...)
+			var err error
+			claimed, err = w.scanJobs(txCtx, selectBase, selectArgs...)
 			if err != nil {
-				return err
-			}
-			for rows.Next() {
-				job, scanErr := scanJob(rows)
-				if scanErr != nil {
-					_ = rows.Close()
-					return scanErr
-				}
-				claimed = append(claimed, job)
-			}
-			if err := rows.Err(); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			if err := rows.Close(); err != nil {
 				return err
 			}
 			if len(claimed) == 0 {
@@ -556,8 +542,40 @@ func (w *Worker) claimBatch(ctx context.Context, limit int) ([]*Job, error) {
 				updateArgs = append(updateArgs, StatePending, StateRetryable)
 			}
 
-			if _, err := w.conn.Execute(txCtx, updateSQL, updateArgs...); err != nil {
+			res, err := w.conn.Execute(txCtx, updateSQL, updateArgs...)
+			if err != nil {
 				return err
+			}
+			if isSQLite(w.conn) {
+				affected, affErr := res.RowsAffected()
+				if affErr != nil {
+					return affErr
+				}
+				if affected <= 0 {
+					claimed = nil
+					return nil
+				}
+				if affected < int64(len(claimed)) {
+					verifySQL := fmt.Sprintf(
+						"SELECT %s FROM %s WHERE %s IN (%s) AND %s = ? AND %s = ? ORDER BY %s DESC, %s ASC, %s ASC",
+						jobSelectColumns(w.conn),
+						qi(w.table),
+						qi("id"),
+						strings.Join(placeholders, ", "),
+						qi("locked_by"),
+						qi("state"),
+						qi("priority"),
+						qi("run_at"),
+						qi("id"),
+					)
+					verifyArgs := make([]any, 0, len(claimed)+2)
+					for _, j := range claimed {
+						verifyArgs = append(verifyArgs, j.ID)
+					}
+					verifyArgs = append(verifyArgs, w.id, StateRunning)
+					claimed, err = w.scanJobs(txCtx, verifySQL, verifyArgs...)
+					return err
+				}
 			}
 
 			lockedAt := now
@@ -603,17 +621,56 @@ func (w *Worker) invokeHandler(ctx context.Context, job *Job) (err error) {
 	return fn(ctx, job.Payload)
 }
 
+func (w *Worker) scanJobs(ctx context.Context, query string, args ...any) ([]*Job, error) {
+	rows, err := w.conn.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []*Job
+	for rows.Next() {
+		job, scanErr := scanJob(rows)
+		if scanErr != nil {
+			_ = rows.Close()
+			return nil, scanErr
+		}
+		out = append(out, job)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (w *Worker) execFencedUpdate(ctx context.Context, jobID int64, query string, args ...any) error {
+	return retrySQLiteBusy(ctx, w.conn, func() error {
+		res, err := w.conn.Execute(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		n, affErr := res.RowsAffected()
+		if affErr != nil {
+			return affErr
+		}
+		if n == 0 {
+			w.logger.Warn("lost job lock before persisting outcome", "job_id", jobID, "worker_id", w.id)
+		}
+		return nil
+	})
+}
+
 func (w *Worker) markCompleted(ctx context.Context, id int64) error {
 	nowText := formatDBTime(w.now().UTC())
 	qi := w.conn.QuoteIdentifier
 	query := fmt.Sprintf(
-		"UPDATE %s SET %s = ?, %s = NULL, %s = NULL, %s = NULL, %s = ? WHERE %s = ?",
-		qi(w.table), qi("state"), qi("locked_at"), qi("locked_by"), qi("last_error"), qi("modified"), qi("id"),
+		"UPDATE %s SET %s = ?, %s = NULL, %s = NULL, %s = NULL, %s = ? WHERE %s = ? AND %s = ? AND %s = ?",
+		qi(w.table), qi("state"), qi("locked_at"), qi("locked_by"), qi("last_error"), qi("modified"),
+		qi("id"), qi("locked_by"), qi("state"),
 	)
-	return retrySQLiteBusy(ctx, w.conn, func() error {
-		_, err := w.conn.Execute(ctx, query, StateCompleted, nowText, id)
-		return err
-	})
+	return w.execFencedUpdate(ctx, id, query, StateCompleted, nowText, id, w.id, StateRunning)
 }
 
 func (w *Worker) markFailed(ctx context.Context, job *Job, jobErr error) error {
@@ -624,24 +681,20 @@ func (w *Worker) markFailed(ctx context.Context, job *Job, jobErr error) error {
 
 	if errors.Is(jobErr, ErrDiscard) || job.Attempt >= job.MaxAttempts {
 		query := fmt.Sprintf(
-			"UPDATE %s SET %s = ?, %s = NULL, %s = NULL, %s = ?, %s = ? WHERE %s = ?",
-			qi(w.table), qi("state"), qi("locked_at"), qi("locked_by"), qi("last_error"), qi("modified"), qi("id"),
+			"UPDATE %s SET %s = ?, %s = NULL, %s = NULL, %s = ?, %s = ? WHERE %s = ? AND %s = ? AND %s = ?",
+			qi(w.table), qi("state"), qi("locked_at"), qi("locked_by"), qi("last_error"), qi("modified"),
+			qi("id"), qi("locked_by"), qi("state"),
 		)
-		return retrySQLiteBusy(ctx, w.conn, func() error {
-			_, err := w.conn.Execute(ctx, query, StateDead, errMsg, nowText, job.ID)
-			return err
-		})
+		return w.execFencedUpdate(ctx, job.ID, query, StateDead, errMsg, nowText, job.ID, w.id, StateRunning)
 	}
 
 	nextRunAt := now.Add(w.nextRetryDelay(job.Attempt))
 	query := fmt.Sprintf(
-		"UPDATE %s SET %s = ?, %s = ?, %s = NULL, %s = NULL, %s = ?, %s = ? WHERE %s = ?",
-		qi(w.table), qi("state"), qi("run_at"), qi("locked_at"), qi("locked_by"), qi("last_error"), qi("modified"), qi("id"),
+		"UPDATE %s SET %s = ?, %s = ?, %s = NULL, %s = NULL, %s = ?, %s = ? WHERE %s = ? AND %s = ? AND %s = ?",
+		qi(w.table), qi("state"), qi("run_at"), qi("locked_at"), qi("locked_by"), qi("last_error"), qi("modified"),
+		qi("id"), qi("locked_by"), qi("state"),
 	)
-	return retrySQLiteBusy(ctx, w.conn, func() error {
-		_, err := w.conn.Execute(ctx, query, StateRetryable, formatDBTime(nextRunAt), errMsg, nowText, job.ID)
-		return err
-	})
+	return w.execFencedUpdate(ctx, job.ID, query, StateRetryable, formatDBTime(nextRunAt), errMsg, nowText, job.ID, w.id, StateRunning)
 }
 
 func (w *Worker) nextRetryDelay(attempt int) time.Duration {

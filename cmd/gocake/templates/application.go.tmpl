@@ -89,8 +89,16 @@ func (a *Application) Bootstrap(_ context.Context) error {
 	}
 	utility.SetSalt(salt)
 
-	if err := routing.SetFullBaseURL(os.Getenv("APP_BASE_URL")); err != nil {
-		return fmt.Errorf("APP_BASE_URL: %w", err)
+	baseURLEnv := "APP_FULL_BASE_URL"
+	baseURL := os.Getenv("APP_FULL_BASE_URL")
+	if baseURL == "" {
+		if fallback := os.Getenv("APP_BASE_URL"); fallback != "" {
+			baseURL = fallback
+			baseURLEnv = "APP_BASE_URL"
+		}
+	}
+	if err := routing.SetFullBaseURL(baseURL); err != nil {
+		return fmt.Errorf("%s: %w", baseURLEnv, err)
 	}
 
 	dsn := os.Getenv("DATABASE_URL")

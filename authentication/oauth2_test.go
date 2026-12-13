@@ -54,8 +54,15 @@ type mockOAuth2Server struct {
 	tokens             map[string]string
 	formEncodedToken   bool
 	issueIDToken       bool
+	omitTokenNonce     bool
 	overrideTokenNonce string
 	overrideTokenSub   string
+	overrideTokenAud   any
+	omitTokenAud       bool
+	overrideTokenExp   *int64
+	omitTokenExp       bool
+	overrideTokenIss   string
+	omitTokenIss       bool
 	userInfoStatus     int
 	userInfoBody       string
 	emailsStatus       int
@@ -144,8 +151,15 @@ func newMockOAuth2Server(t *testing.T) *mockOAuth2Server {
 		m.tokens[accessToken] = code
 		formMode := m.formEncodedToken
 		issueIDToken := m.issueIDToken
+		omitNonce := m.omitTokenNonce
 		overrideNonce := m.overrideTokenNonce
 		overrideSub := m.overrideTokenSub
+		overrideAud := m.overrideTokenAud
+		omitAud := m.omitTokenAud
+		overrideExp := m.overrideTokenExp
+		omitExp := m.omitTokenExp
+		overrideIss := m.overrideTokenIss
+		omitIss := m.omitTokenIss
 		m.mu.Unlock()
 
 		if formMode {
@@ -172,10 +186,32 @@ func newMockOAuth2Server(t *testing.T) *mockOAuth2Server {
 				sub = overrideSub
 			}
 			claims := map[string]any{
-				"iss":   m.srv.URL,
 				"sub":   sub,
-				"nonce": nonce,
 				"email": "oidc@example.com",
+			}
+			if !omitIss {
+				iss := m.srv.URL
+				if overrideIss != "" {
+					iss = overrideIss
+				}
+				claims["iss"] = iss
+			}
+			if !omitNonce {
+				claims["nonce"] = nonce
+			}
+			if !omitAud {
+				aud := any(rec.ClientID)
+				if overrideAud != nil {
+					aud = overrideAud
+				}
+				claims["aud"] = aud
+			}
+			if !omitExp {
+				exp := time.Now().Add(time.Hour).Unix()
+				if overrideExp != nil {
+					exp = *overrideExp
+				}
+				claims["exp"] = exp
 			}
 			hdrB64 := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
 			claimsBytes, _ := json.Marshal(claims)
@@ -1227,4 +1263,152 @@ func TestOAuth2ServiceDirectPersistIdentityRenewsSession(t *testing.T) {
 	if fmt.Sprint(persistedReq.Session().Read("Auth.id")) != "42" {
 		t.Errorf("Auth.id = %v, want 42", persistedReq.Session().Read("Auth.id"))
 	}
+}
+
+func TestOIDCIDTokenClaimValidation(t *testing.T) {
+	now := time.Unix(1700000000, 0).UTC()
+	validExp := now.Add(10 * time.Minute).Unix()
+	expiredExp := now.Add(-2 * time.Minute).Unix()
+	skewExp := now.Add(-30 * time.Second).Unix()
+
+	runCallback := func(t *testing.T, configureMock func(*mockOAuth2Server), configureProvider func(*authentication.OAuth2Provider)) error {
+		t.Helper()
+		mock := newMockOAuth2Server(t)
+		mock.issueIDToken = true
+		mock.overrideTokenExp = &validExp
+		mock.userInfoBody = `{"sub":"oidc-sub-123","email":"oidc@example.com","email_verified":true}`
+		if configureMock != nil {
+			configureMock(mock)
+		}
+
+		p := authentication.GenericOIDCProvider(authentication.OIDCProviderConfig{
+			Name:         "oidc",
+			ClientID:     "client-123",
+			ClientSecret: "secret-123",
+			Issuer:       mock.srv.URL,
+			AuthURL:      mock.srv.URL + "/authorize",
+			TokenURL:     mock.srv.URL + "/token",
+			UserInfoURL:  mock.srv.URL + "/userinfo",
+			RedirectURL:  "http://127.0.0.1/cb",
+		})
+		if configureProvider != nil {
+			configureProvider(&p)
+		}
+
+		client, err := authentication.NewOAuth2Client(authentication.OAuth2ClientConfig{
+			Providers:     []authentication.OAuth2Provider{p},
+			SigningSecret: oauthTestSecret,
+			Now:           func() time.Time { return now },
+		})
+		if err != nil {
+			t.Fatalf("NewOAuth2Client: %v", err)
+		}
+
+		rStart := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "http://127.0.0.1/start", nil))
+		wStart := cakehttp.NewResponse()
+		authURL, err := client.BeginAuth(rStart, wStart, p.Name)
+		if err != nil {
+			t.Fatalf("BeginAuth: %v", err)
+		}
+		ck := cookieHeaderFromResponse(wStart, authentication.DefaultOAuth2StateCookieName)
+		cbURL := mock.approveAuthURL(t, authURL)
+		cbReq := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, cbURL, nil)).
+			WithCookies(map[string]string{ck.Name: ck.Value})
+		_, err = client.HandleCallback(context.Background(), cbReq, cakehttp.NewResponse(), p.Name)
+		return err
+	}
+
+	t.Run("missing_nonce_rejected", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.omitTokenNonce = true
+		}, nil)
+		if !errors.Is(err, authentication.ErrOAuth2NonceMismatch) {
+			t.Fatalf("err = %v, want ErrOAuth2NonceMismatch", err)
+		}
+	})
+
+	t.Run("wrong_aud_string_rejected", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.overrideTokenAud = "other-client"
+		}, nil)
+		if !errors.Is(err, authentication.ErrOAuth2TokenExchange) {
+			t.Fatalf("err = %v, want ErrOAuth2TokenExchange", err)
+		}
+	})
+
+	t.Run("wrong_aud_array_rejected", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.overrideTokenAud = []string{"other-a", "other-b"}
+		}, nil)
+		if !errors.Is(err, authentication.ErrOAuth2TokenExchange) {
+			t.Fatalf("err = %v, want ErrOAuth2TokenExchange", err)
+		}
+	})
+
+	t.Run("valid_aud_array_accepted", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.overrideTokenAud = []string{"other-client", "client-123"}
+		}, nil)
+		if err != nil {
+			t.Fatalf("expected valid aud array to succeed, got %v", err)
+		}
+	})
+
+	t.Run("missing_aud_id_token_only_rejected", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.omitTokenAud = true
+		}, func(p *authentication.OAuth2Provider) {
+			p.UserInfoURL = ""
+		})
+		if !errors.Is(err, authentication.ErrOAuth2TokenExchange) {
+			t.Fatalf("err = %v, want ErrOAuth2TokenExchange", err)
+		}
+	})
+
+	t.Run("expired_exp_rejected", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.overrideTokenExp = &expiredExp
+		}, nil)
+		if !errors.Is(err, authentication.ErrOAuth2TokenExchange) {
+			t.Fatalf("err = %v, want ErrOAuth2TokenExchange", err)
+		}
+	})
+
+	t.Run("within_clock_skew_accepted", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.overrideTokenExp = &skewExp
+		}, nil)
+		if err != nil {
+			t.Fatalf("expected within-skew exp to succeed, got %v", err)
+		}
+	})
+
+	t.Run("missing_exp_id_token_only_rejected", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.omitTokenExp = true
+		}, func(p *authentication.OAuth2Provider) {
+			p.UserInfoURL = ""
+		})
+		if !errors.Is(err, authentication.ErrOAuth2TokenExchange) {
+			t.Fatalf("err = %v, want ErrOAuth2TokenExchange", err)
+		}
+	})
+
+	t.Run("wrong_iss_rejected", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.overrideTokenIss = "https://evil-idp.example"
+		}, nil)
+		if !errors.Is(err, authentication.ErrOAuth2TokenExchange) {
+			t.Fatalf("err = %v, want ErrOAuth2TokenExchange", err)
+		}
+	})
+
+	t.Run("missing_iss_rejected", func(t *testing.T) {
+		err := runCallback(t, func(m *mockOAuth2Server) {
+			m.omitTokenIss = true
+		}, nil)
+		if !errors.Is(err, authentication.ErrOAuth2TokenExchange) {
+			t.Fatalf("err = %v, want ErrOAuth2TokenExchange", err)
+		}
+	})
 }

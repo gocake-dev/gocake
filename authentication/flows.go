@@ -375,8 +375,9 @@ func (s *FlowService) RequestEmailVerification(ctx context.Context, userID, emai
 }
 
 // ConfirmEmailVerification atomically consumes a single-use email_verify token,
-// marks the user's email verified, and revokes any remaining verification tokens
-// for that user.
+// verifies the token is bound to the user's current email address, marks the
+// user's email verified, and revokes any remaining verification tokens for that
+// user.
 func (s *FlowService) ConfirmEmailVerification(ctx context.Context, rawToken string) error {
 	if err := s.requireDependencies(false); err != nil {
 		return err
@@ -384,6 +385,18 @@ func (s *FlowService) ConfirmEmailVerification(ctx context.Context, rawToken str
 	tok, err := s.config.Tokens.Consume(ctx, TokenPurposeEmailVerify, rawToken)
 	if err != nil {
 		return err
+	}
+	tokenEmail, _ := tok.Metadata["email"].(string)
+	tokenEmail = strings.TrimSpace(tokenEmail)
+	if tokenEmail == "" {
+		return ErrInvalidOrExpiredToken
+	}
+	user, err := s.config.Users.FindUserByID(ctx, tok.UserID)
+	if err != nil {
+		return err
+	}
+	if user == nil || !strings.EqualFold(tokenEmail, strings.TrimSpace(user.Email)) {
+		return ErrInvalidOrExpiredToken
 	}
 	if err := s.config.Users.MarkEmailVerified(ctx, tok.UserID); err != nil {
 		return err
@@ -447,8 +460,9 @@ func (s *FlowService) RequestPasswordReset(ctx context.Context, email string) er
 // CompletePasswordReset validates newPassword, atomically consumes the
 // single-use password_reset token (returning ErrInvalidOrExpiredToken on reuse,
 // expiry, tampering, or wrong purpose), hashes newPassword via PasswordHasher,
-// updates the user's password hash, revokes any remaining password_reset tokens
-// for the user, and invokes SessionInvalidator when configured.
+// updates the user's password hash, revokes all active tokens (API, email
+// verification, and password reset) for the user, and invokes SessionInvalidator
+// when configured.
 func (s *FlowService) CompletePasswordReset(ctx context.Context, rawToken, newPassword string) error {
 	if err := s.requireDependencies(false); err != nil {
 		return err
@@ -469,7 +483,7 @@ func (s *FlowService) CompletePasswordReset(ctx context.Context, rawToken, newPa
 	if err := s.config.Users.UpdatePasswordHash(ctx, tok.UserID, hash); err != nil {
 		return err
 	}
-	if err := s.config.Tokens.RevokeForUser(ctx, tok.UserID, TokenPurposePasswordReset); err != nil {
+	if err := s.config.Tokens.RevokeForUser(ctx, tok.UserID, ""); err != nil {
 		return err
 	}
 	if s.config.SessionInvalidator != nil {

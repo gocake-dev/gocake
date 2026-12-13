@@ -284,50 +284,43 @@ func addressesToMap(list []Address) map[string]string {
 	return out
 }
 
-func (m *Message) setAddressList(dst *[]Address, ctxName string, addrs []Address, replace bool) error {
-	if replace {
-		list := make([]Address, 0, len(addrs))
-		idx := make(map[string]int, len(addrs))
-		for _, a := range addrs {
-			if err := m.validateEmail(a.Email, ctxName); err != nil {
-				return err
-			}
-			name := a.Name
-			if name == "" {
-				name = a.Email
-			}
-			if pos, ok := idx[a.Email]; ok {
-				list[pos].Name = name
-			} else {
-				idx[a.Email] = len(list)
-				list = append(list, Address{Email: a.Email, Name: name})
-			}
-		}
-		*dst = list
-		return nil
-	}
-
-	cur := slices.Clone(*dst)
-	idx := make(map[string]int, len(cur))
-	for i, a := range cur {
-		idx[a.Email] = i
-	}
+func mergeAddressList(list []Address, idx map[string]int, addrs []Address, validate func(string, string) error, ctxName string) ([]Address, error) {
 	for _, a := range addrs {
-		if err := m.validateEmail(a.Email, ctxName); err != nil {
-			return err
+		if err := validate(a.Email, ctxName); err != nil {
+			return nil, err
 		}
-		name := a.Name
+		name := stripCRLF(a.Name)
 		if name == "" {
 			name = a.Email
 		}
 		if pos, ok := idx[a.Email]; ok {
-			cur[pos].Name = name
+			list[pos].Name = name
 		} else {
-			idx[a.Email] = len(cur)
-			cur = append(cur, Address{Email: a.Email, Name: name})
+			idx[a.Email] = len(list)
+			list = append(list, Address{Email: a.Email, Name: name})
 		}
 	}
-	*dst = cur
+	return list, nil
+}
+
+func (m *Message) setAddressList(dst *[]Address, ctxName string, addrs []Address, replace bool) error {
+	var list []Address
+	var idx map[string]int
+	if replace {
+		list = make([]Address, 0, len(addrs))
+		idx = make(map[string]int, len(addrs))
+	} else {
+		list = slices.Clone(*dst)
+		idx = make(map[string]int, len(list))
+		for i, a := range list {
+			idx[a.Email] = i
+		}
+	}
+	updated, err := mergeAddressList(list, idx, addrs, m.validateEmail, ctxName)
+	if err != nil {
+		return err
+	}
+	*dst = updated
 	return nil
 }
 
@@ -687,6 +680,9 @@ func (m *Message) validateEmail(email, ctxName string) error {
 	if email == "" {
 		return fmt.Errorf("%w: the email set for `%s` is empty", ErrInvalidArgument, strings.TrimLeft(ctxName, "_"))
 	}
+	if strings.ContainsAny(email, "\r\n\x00") {
+		return fmt.Errorf("%w: invalid email set for `%s`: you passed `%s`", ErrInvalidArgument, strings.TrimLeft(ctxName, "_"), stripCRLF(email))
+	}
 	if m.emailPattern == nil {
 		if validateRFC5322Email(email) {
 			return nil
@@ -820,7 +816,7 @@ func (m *Message) SetMessageID(v any) (*Message, error) {
 		m.messageID = x
 		return m, nil
 	case string:
-		if !messageIDRegexp.MatchString(x) {
+		if strings.ContainsAny(x, "\r\n\x00") || !messageIDRegexp.MatchString(x) {
 			return m, fmt.Errorf("%w: Invalid format to Message-ID. The text should be something like \"<uuid@server.com>\"", ErrInvalidArgument)
 		}
 		m.messageID = x
@@ -835,7 +831,7 @@ func (m *Message) GetMessageID() any { return m.messageID }
 
 // SetDomain sets the domain used when generating automatic Message-IDs.
 func (m *Message) SetDomain(domain string) *Message {
-	m.domain = domain
+	m.domain = stripCRLF(domain)
 	return m
 }
 
@@ -869,6 +865,7 @@ func (m *Message) Boundary() string { return m.boundary }
 
 // EncodeForHeader encodes text for an email header using the message's HeaderCharset.
 func (m *Message) EncodeForHeader(text string) string {
+	text = stripCRLF(text)
 	if m.appCharset == "" {
 		return text
 	}
@@ -885,7 +882,7 @@ func (m *Message) DecodeForHeader(text string) string {
 
 // SetSubject encodes and sets the message subject.
 func (m *Message) SetSubject(subject string) *Message {
-	m.subject = m.EncodeForHeader(subject)
+	m.subject = m.EncodeForHeader(stripCRLF(subject))
 	return m
 }
 
@@ -907,11 +904,15 @@ func validateHeaderKey(key string) error {
 func normalizeHeaderValues(v any) []string {
 	switch x := v.(type) {
 	case string:
-		return []string{x}
+		return []string{stripCRLF(x)}
 	case []string:
-		return slices.Clone(x)
+		out := make([]string, len(x))
+		for i, s := range x {
+			out[i] = stripCRLF(s)
+		}
+		return out
 	default:
-		return []string{fmt.Sprint(v)}
+		return []string{stripCRLF(fmt.Sprint(v))}
 	}
 }
 
@@ -932,6 +933,31 @@ func (m *Message) SetHeaders(headers map[string]any) (*Message, error) {
 	return m.SetHeadersOrdered(ordered)
 }
 
+func sanitizeAddresses(addrs []Address) []Address {
+	if len(addrs) == 0 {
+		return nil
+	}
+	out := make([]Address, len(addrs))
+	for i, a := range addrs {
+		out[i] = Address{
+			Email: stripCRLF(a.Email),
+			Name:  stripCRLF(a.Name),
+		}
+	}
+	return out
+}
+
+func sanitizeHeaderValues(vals []string) []string {
+	if len(vals) == 0 {
+		return slices.Clone(vals)
+	}
+	out := make([]string, len(vals))
+	for i, v := range vals {
+		out[i] = stripCRLF(v)
+	}
+	return out
+}
+
 // SetHeadersOrdered replaces the custom headers while preserving the caller's exact key order.
 func (m *Message) SetHeadersOrdered(headers []Header) (*Message, error) {
 	for _, h := range headers {
@@ -945,7 +971,7 @@ func (m *Message) SetHeadersOrdered(headers []Header) (*Message, error) {
 		if _, exists := m.headers[h.Key]; !exists {
 			m.headerOrder = append(m.headerOrder, h.Key)
 		}
-		m.headers[h.Key] = slices.Clone(h.Values)
+		m.headers[h.Key] = sanitizeHeaderValues(h.Values)
 	}
 	return m, nil
 }
@@ -982,9 +1008,10 @@ func (m *Message) AddHeaders(headers map[string]any) (*Message, error) {
 func (m *Message) FormatAddress(addrs []Address) []string {
 	out := make([]string, 0, len(addrs))
 	for _, a := range addrs {
-		alias := a.Name
-		if alias == "" || alias == a.Email {
-			out = append(out, a.Email)
+		email := stripCRLF(a.Email)
+		alias := stripCRLF(a.Name)
+		if alias == "" || alias == email {
+			out = append(out, email)
 			continue
 		}
 		encoded := m.EncodeForHeader(alias)
@@ -992,7 +1019,7 @@ func (m *Message) FormatAddress(addrs []Address) []string {
 			escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(encoded)
 			encoded = `"` + escaped + `"`
 		}
-		out = append(out, fmt.Sprintf("%s <%s>", encoded, a.Email))
+		out = append(out, fmt.Sprintf("%s <%s>", encoded, email))
 	}
 	return out
 }
@@ -1129,6 +1156,7 @@ func (m *Message) GetHeadersString(include []string, eol string, callback func(s
 			if callback != nil {
 				val = callback(val)
 			}
+			val = stripCRLF(val)
 			if val == "" {
 				continue
 			}
@@ -1577,7 +1605,7 @@ func readAttachmentBase64(att Attachment) string {
 }
 
 func stripCRLF(s string) string {
-	return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	return strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(s)
 }
 
 func formatDispositionFilename(filename, headerCharset string) string {
@@ -2066,31 +2094,38 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	m.Reset()
-	m.to = s.To
-	m.from = s.From
-	m.sender = s.Sender
-	m.replyTo = s.ReplyTo
-	m.cc = s.Cc
-	m.bcc = s.Bcc
-	m.subject = s.Subject
-	m.returnPath = s.ReturnPath
-	m.readReceipt = s.ReadReceipt
+	m.to = sanitizeAddresses(s.To)
+	m.from = sanitizeAddresses(s.From)
+	m.sender = sanitizeAddresses(s.Sender)
+	m.replyTo = sanitizeAddresses(s.ReplyTo)
+	m.cc = sanitizeAddresses(s.Cc)
+	m.bcc = sanitizeAddresses(s.Bcc)
+	m.subject = stripCRLF(s.Subject)
+	m.returnPath = sanitizeAddresses(s.ReturnPath)
+	m.readReceipt = sanitizeAddresses(s.ReadReceipt)
 	if s.EmailFormat != "" {
 		m.emailFormat = s.EmailFormat
 	}
 	m.emailPattern = s.EmailPattern
 	if s.Domain != "" {
-		m.domain = s.Domain
+		m.domain = stripCRLF(s.Domain)
 	}
 	if s.MessageID != nil {
-		m.messageID = s.MessageID
+		if idStr, ok := s.MessageID.(string); ok {
+			m.messageID = stripCRLF(idStr)
+		} else {
+			m.messageID = s.MessageID
+		}
 	}
 	if len(s.Headers) > 0 {
 		m.headerOrder = make([]string, 0, len(s.Headers))
 		m.headers = make(map[string][]string, len(s.Headers))
 		for _, h := range s.Headers {
+			if err := validateHeaderKey(h.Key); err != nil {
+				return err
+			}
 			m.headerOrder = append(m.headerOrder, h.Key)
-			m.headers[h.Key] = slices.Clone(h.Values)
+			m.headers[h.Key] = sanitizeHeaderValues(h.Values)
 		}
 	}
 	if s.AppCharset != "" {

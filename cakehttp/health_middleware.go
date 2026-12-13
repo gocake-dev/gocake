@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
@@ -25,12 +26,16 @@ const (
 type HealthCheck func(ctx context.Context) error
 
 // HealthConfig configures NewHealthMiddleware. Zero fields take defaults:
-// LivePath defaults to "/healthz", ReadyPath to "/readyz", and Timeout to 5s.
+// LivePath defaults to "/healthz", ReadyPath to "/readyz", Timeout to 5s, and
+// ExposeDetails defaults to false so readiness failures return "unhealthy"
+// rather than raw internal errors or panic messages.
 type HealthConfig struct {
-	LivePath  string
-	ReadyPath string
-	Checks    map[string]HealthCheck
-	Timeout   time.Duration
+	LivePath      string
+	ReadyPath     string
+	Checks        map[string]HealthCheck
+	Timeout       time.Duration
+	ExposeDetails bool
+	Logger        *slog.Logger
 }
 
 type healthCheckEntry struct {
@@ -41,10 +46,12 @@ type healthCheckEntry struct {
 // HealthMiddleware serves liveness and readiness HTTP endpoints on GET and
 // HEAD requests, passing all other requests through to the next handler.
 type HealthMiddleware struct {
-	livePath  string
-	readyPath string
-	checks    []healthCheckEntry
-	timeout   time.Duration
+	livePath      string
+	readyPath     string
+	checks        []healthCheckEntry
+	timeout       time.Duration
+	exposeDetails bool
+	logger        *slog.Logger
 }
 
 // NewHealthMiddleware returns middleware handling GET and HEAD requests to
@@ -71,10 +78,12 @@ func NewHealthMiddleware(cfg HealthConfig) Middleware {
 		}
 	}
 	return &HealthMiddleware{
-		livePath:  livePath,
-		readyPath: readyPath,
-		checks:    checks,
-		timeout:   timeout,
+		livePath:      livePath,
+		readyPath:     readyPath,
+		checks:        checks,
+		timeout:       timeout,
+		exposeDetails: cfg.ExposeDetails,
+		logger:        cfg.Logger,
 	}
 }
 
@@ -162,7 +171,14 @@ func (m *HealthMiddleware) handleReady(ctx context.Context, headOnly bool) (*Res
 		}
 		if err != nil {
 			healthy = false
-			results[entry.name] = "error: " + err.Error()
+			if m.logger != nil {
+				m.logger.Error("readiness check failed", "check", entry.name, "error", err)
+			}
+			if m.exposeDetails {
+				results[entry.name] = "error: " + err.Error()
+			} else {
+				results[entry.name] = "unhealthy"
+			}
 		} else {
 			results[entry.name] = "ok"
 		}

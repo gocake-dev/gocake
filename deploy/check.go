@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -344,10 +345,15 @@ func checkFullBaseURL(lookup func(string) (string, bool)) CheckItem {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
+		msg := fmt.Sprintf("APP_FULL_BASE_URL is invalid: %v", err)
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) && urlErr.Err != nil {
+			msg = fmt.Sprintf("APP_FULL_BASE_URL is invalid: %v", urlErr.Err)
+		}
 		return CheckItem{
 			Name:        "app_full_base_url",
 			Status:      StatusFail,
-			Message:     fmt.Sprintf("APP_FULL_BASE_URL is invalid: %v", err),
+			Message:     msg,
 			Remediation: "Set APP_FULL_BASE_URL to a valid https:// URL with a non-empty host (e.g. https://app.example.com).",
 		}
 	}
@@ -360,10 +366,20 @@ func checkFullBaseURL(lookup func(string) (string, bool)) CheckItem {
 		}
 	}
 	if u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		displayURL := raw
+		if u.User != nil {
+			if _, hasPwd := u.User.Password(); hasPwd {
+				displayURL = u.Redacted()
+			} else {
+				redacted := *u
+				redacted.User = url.User("*****")
+				displayURL = redacted.String()
+			}
+		}
 		return CheckItem{
 			Name:        "app_full_base_url",
 			Status:      StatusFail,
-			Message:     fmt.Sprintf("APP_FULL_BASE_URL %q must have a non-empty host and no credentials, query, or fragment", raw),
+			Message:     fmt.Sprintf("APP_FULL_BASE_URL %q must have a non-empty host and no credentials, query, or fragment", displayURL),
 			Remediation: "Set APP_FULL_BASE_URL to https://host[:port][/path] (e.g. https://app.example.com).",
 		}
 	}

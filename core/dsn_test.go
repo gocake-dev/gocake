@@ -171,3 +171,32 @@ func TestParseDSNPercentDecodedCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDSNErrorHidesSecrets(t *testing.T) {
+	cases := []struct {
+		dsn    string
+		secret string
+	}{
+		{"resend://?apiKey=s3cret_apikey&a=%zz", "s3cret_apikey"},
+		{"sendgrid://?api_key=s3cret_api_key&a=%zz", "s3cret_api_key"},
+		{"postmark://?APIKEY=s3cret_upper&a=%zz", "s3cret_upper"},
+		{"postmark://?serverToken=s3cret_srvtok&a=%zz", "s3cret_srvtok"},
+		{"smtp://host:99999?token=s3cret_tok", "s3cret_tok"},
+		{"smtp://host:99999?SECRET=s3cret_sec", "s3cret_sec"},
+		{"resend://re_shorthand_secret?a=%zz", "re_shorthand_secret"},
+		{"resend://re_shorthand_secret:99999", "re_shorthand_secret"},
+		{"resend://re_user_secret@api.resend.com:99999", "re_user_secret"},
+		{"sendgrid://SG.shorthand_secret?a=%zz", "SG.shorthand_secret"},
+		{"postmark://pm_shorthand_secret/bad?a=%zz", "pm_shorthand_secret"},
+	}
+	for _, tc := range cases {
+		_, err := ParseDSN(tc.dsn, nil)
+		if !errors.Is(err, ErrInvalidDSN) {
+			t.Errorf("ParseDSN(%q) error = %v, want ErrInvalidDSN", tc.dsn, err)
+			continue
+		}
+		if strings.Contains(err.Error(), tc.secret) {
+			t.Errorf("ParseDSN(%q) error leaked secret %q: %v", tc.dsn, tc.secret, err)
+		}
+	}
+}

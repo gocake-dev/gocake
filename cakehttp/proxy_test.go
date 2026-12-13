@@ -447,3 +447,79 @@ func TestServerTrustedProxiesSecurity(t *testing.T) {
 		t.Fatalf("legacy TrustProxy=true observed = %+v", got)
 	}
 }
+
+func TestProxyHeaderHardening(t *testing.T) {
+	t.Run("malformed X-Forwarded-For does not fall through to X-Real-IP or Client-IP", func(t *testing.T) {
+		headers := map[string]string{
+			"X-Forwarded-For": "203.0.113.5, not-an-ip, 10.0.0.2",
+			"X-Real-IP":       "198.51.100.99",
+			"Client-IP":       "198.51.100.88",
+		}
+		req := proxyRequest("10.0.0.1:8080", headers).WithTrustedProxies([]string{"10.0.0.0/8"})
+		if got := req.ClientIP(); got != "10.0.0.1" {
+			t.Fatalf("ClientIP with trustedPrefixes + malformed XFF = %q, want 10.0.0.1", got)
+		}
+
+		reqNoPrefix := proxyRequest("10.0.0.1:8080", map[string]string{
+			"X-Forwarded-For": "198.51.100.1, spoofed.host",
+			"X-Real-IP":       "198.51.100.99",
+			"Client-IP":       "198.51.100.88",
+		}).WithTrustProxy(true)
+		if got := reqNoPrefix.ClientIP(); got != "10.0.0.1" {
+			t.Fatalf("ClientIP without trustedPrefixes + malformed XFF = %q, want 10.0.0.1", got)
+		}
+	})
+
+	t.Run("multi-hop and invalid X-Forwarded-Proto", func(t *testing.T) {
+		for _, tc := range []struct {
+			header   string
+			tls      bool
+			want     string
+			isSecure bool
+		}{
+			{header: "https, http", want: "https", isSecure: true},
+			{header: "HTTP, https", want: "http", isSecure: false},
+			{header: "  HTTPS  ", want: "https", isSecure: true},
+			{header: "javascript", want: "http", isSecure: false},
+			{header: "javascript", tls: true, want: "https", isSecure: true},
+			{header: ", https", want: "http", isSecure: false},
+			{header: "ftp, https", tls: true, want: "https", isSecure: true},
+		} {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tc.tls {
+				r.TLS = &tls.ConnectionState{}
+			}
+			r.Header.Set("X-Forwarded-Proto", tc.header)
+			req := cakehttp.NewServerRequest(r).WithTrustProxy(true)
+			if got := req.Scheme(); got != tc.want || req.IsSecure() != tc.isSecure {
+				t.Errorf("X-Forwarded-Proto=%q (tls=%v): got (%q, %v), want (%q, %v)",
+					tc.header, tc.tls, got, req.IsSecure(), tc.want, tc.isSecure)
+			}
+		}
+	})
+
+	t.Run("multi-hop and malformed X-Forwarded-Host", func(t *testing.T) {
+		for _, tc := range []struct {
+			xfh  string
+			want string
+		}{
+			{xfh: "app.example.com:8443, proxy.internal", want: "app.example.com:8443"},
+			{xfh: "[2001:db8::1]:8443, proxy.internal", want: "[2001:db8::1]:8443"},
+			{xfh: "evil.example/path", want: "fallback.local"},
+			{xfh: `evil.example\path`, want: "fallback.local"},
+			{xfh: "user@evil.example", want: "fallback.local"},
+			{xfh: "evil.example bad", want: "fallback.local"},
+			{xfh: "evil.example\tbad", want: "fallback.local"},
+			{xfh: ", evil.example", want: "fallback.local"},
+			{xfh: "evil.example?q=1", want: "fallback.local"},
+			{xfh: "evil.example#frag", want: "fallback.local"},
+		} {
+			r := httptest.NewRequest(http.MethodGet, "http://fallback.local/", nil)
+			r.Header.Set("X-Forwarded-Host", tc.xfh)
+			req := cakehttp.NewServerRequest(r).WithTrustProxy(true)
+			if got := req.Host(); got != tc.want {
+				t.Errorf("X-Forwarded-Host=%q: got %q, want %q", tc.xfh, got, tc.want)
+			}
+		}
+	})
+}

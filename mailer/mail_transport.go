@@ -46,10 +46,10 @@ func (t *MailTransport) Send(ctx context.Context, message *Message) (SendResult,
 		return SendResult{}, err
 	}
 
-	subject := strings.ReplaceAll(message.GetSubject(), "\r\n", "")
+	subject := stripCRLF(message.GetSubject())
 
 	toVal, _ := message.GetHeaders("to")["To"].(string)
-	to := strings.ReplaceAll(toVal, "\r\n", "")
+	to := stripCRLF(toVal)
 
 	eol := "\r\n"
 	if v, ok := t.GetConfig("eol").(string); ok && v != "" {
@@ -101,8 +101,8 @@ func (t *MailTransport) deliverMail(ctx context.Context, to, subject, body, head
 		raw.WriteString(headers)
 		raw.WriteString("\r\n")
 	}
-	raw.WriteString("To: " + to + "\r\n")
-	raw.WriteString("Subject: " + subject + "\r\n\r\n")
+	raw.WriteString("To: " + stripCRLF(to) + "\r\n")
+	raw.WriteString("Subject: " + stripCRLF(subject) + "\r\n\r\n")
 	raw.WriteString(body)
 	cmd.Stdin = &raw
 	if out, err := cmd.CombinedOutput(); err != nil {

@@ -122,6 +122,8 @@ type OAuth2Provider struct {
 	Name string
 	// ClientID is the OAuth2 client identifier.
 	ClientID string
+	// Issuer optionally specifies the expected OIDC "iss" claim for id_token validation.
+	Issuer string
 	// ClientSecret is the OAuth2 client secret (optional for public PKCE clients).
 	ClientSecret string
 	// AuthURL is the provider's authorization endpoint.
@@ -233,6 +235,7 @@ func GenericOIDCProvider(cfg OIDCProviderConfig) OAuth2Provider {
 	return OAuth2Provider{
 		Name:          name,
 		ClientID:      cfg.ClientID,
+		Issuer:        strings.TrimRight(strings.TrimSpace(cfg.Issuer), "/"),
 		ClientSecret:  cfg.ClientSecret,
 		AuthURL:       cfg.AuthURL,
 		TokenURL:      cfg.TokenURL,
@@ -286,6 +289,7 @@ func DiscoverOIDCProvider(ctx context.Context, cfg OIDCProviderConfig) (OAuth2Pr
 	if strings.TrimRight(doc.Issuer, "/") != issuer {
 		return OAuth2Provider{}, fmt.Errorf("%w: OIDC discovery issuer %q does not match %q", ErrInvalidOAuth2Provider, doc.Issuer, issuer)
 	}
+	cfg.Issuer = issuer
 	if cfg.AuthURL == "" {
 		cfg.AuthURL = doc.AuthorizationEndpoint
 	}
@@ -568,11 +572,8 @@ func (c *OAuth2Client) executeCallback(ctx context.Context, req *cakehttp.Server
 		if err != nil {
 			return nil, fmt.Errorf("%w: invalid id_token: %w", ErrOAuth2TokenExchange, err)
 		}
-		if rawNonce, hasNonce := idTokenClaims["nonce"]; hasNonce {
-			nonceStr, ok := rawNonce.(string)
-			if !ok || nonceStr == "" || subtle.ConstantTimeCompare([]byte(nonceStr), []byte(payload.Nonce)) != 1 {
-				return nil, ErrOAuth2NonceMismatch
-			}
+		if err := validateIDTokenClaims(idTokenClaims, provider, payload.Nonce, c.config.Now()); err != nil {
+			return nil, err
 		}
 	}
 
@@ -1302,6 +1303,99 @@ func sanitizeLocalRedirect(value string) string {
 		query = "?" + query
 	}
 	return path + query
+}
+
+const idTokenClockSkew = 60 * time.Second
+
+func validateIDTokenClaims(claims map[string]any, p OAuth2Provider, expectedNonce string, now time.Time) error {
+	hasOpenIDScope := slices.Contains(p.Scopes, "openid")
+	rawNonce, hasNonce := claims["nonce"]
+	if hasOpenIDScope || hasNonce {
+		nonceStr, ok := rawNonce.(string)
+		if !hasNonce || !ok || nonceStr == "" || expectedNonce == "" ||
+			subtle.ConstantTimeCompare([]byte(nonceStr), []byte(expectedNonce)) != 1 {
+			return ErrOAuth2NonceMismatch
+		}
+	}
+
+	if expectedIss := strings.TrimRight(strings.TrimSpace(p.Issuer), "/"); expectedIss != "" {
+		iss, ok := claims["iss"].(string)
+		if !ok || strings.TrimRight(strings.TrimSpace(iss), "/") != expectedIss {
+			return fmt.Errorf("%w: id_token issuer mismatch", ErrOAuth2TokenExchange)
+		}
+	}
+
+	idTokenOnly := p.UserInfoURL == ""
+	if rawAud, hasAud := claims["aud"]; hasAud {
+		if !audContainsClientID(rawAud, p.ClientID) {
+			return fmt.Errorf("%w: id_token audience mismatch", ErrOAuth2TokenExchange)
+		}
+	} else if idTokenOnly {
+		return fmt.Errorf("%w: id_token missing aud claim", ErrOAuth2TokenExchange)
+	}
+
+	if rawExp, hasExp := claims["exp"]; hasExp {
+		expTime, ok := parseJWTNumericDate(rawExp)
+		if !ok {
+			return fmt.Errorf("%w: id_token invalid exp claim", ErrOAuth2TokenExchange)
+		}
+		if now.After(expTime.Add(idTokenClockSkew)) {
+			return fmt.Errorf("%w: id_token has expired", ErrOAuth2TokenExchange)
+		}
+	} else if idTokenOnly {
+		return fmt.Errorf("%w: id_token missing exp claim", ErrOAuth2TokenExchange)
+	}
+
+	return nil
+}
+
+func audContainsClientID(rawAud any, clientID string) bool {
+	if clientID == "" {
+		return false
+	}
+	switch v := rawAud.(type) {
+	case string:
+		return v == clientID
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok && s == clientID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func parseJWTNumericDate(v any) (time.Time, bool) {
+	switch x := v.(type) {
+	case json.Number:
+		if sec, err := x.Int64(); err == nil {
+			if sec <= 0 {
+				return time.Time{}, false
+			}
+			return time.Unix(sec, 0).UTC(), true
+		}
+		if f, err := x.Float64(); err == nil && f > 0 && f < 1e15 {
+			sec := int64(f)
+			nsec := int64((f - float64(sec)) * float64(time.Second))
+			return time.Unix(sec, nsec).UTC(), true
+		}
+	case float64:
+		if x > 0 && x < 1e15 {
+			sec := int64(x)
+			nsec := int64((x - float64(sec)) * float64(time.Second))
+			return time.Unix(sec, nsec).UTC(), true
+		}
+	case int64:
+		if x > 0 {
+			return time.Unix(x, 0).UTC(), true
+		}
+	case int:
+		if x > 0 {
+			return time.Unix(int64(x), 0).UTC(), true
+		}
+	}
+	return time.Time{}, false
 }
 
 func parseUnverifiedJWTClaims(tok string) (map[string]any, error) {
