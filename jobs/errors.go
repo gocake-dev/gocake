@@ -25,6 +25,9 @@ var (
 
 	// ErrNilTransaction is returned when EnqueueTx is called with a nil *sql.Tx.
 	ErrNilTransaction = errors.New("jobs: transaction is nil")
+
+	// ErrInvalidCron is returned when a cron schedule expression cannot be parsed.
+	ErrInvalidCron = errors.New("jobs: invalid cron expression")
 )
 
 type discardError struct {

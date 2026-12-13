@@ -22,20 +22,23 @@ const (
 	StateDead      = "dead"
 )
 
-// Default configuration values for queues, workers, and migrations.
+// Default configuration values for queues, workers, schedulers, and migrations.
 const (
-	DefaultTable             = "gocake_jobs"
-	DefaultQueue             = "default"
-	DefaultMaxAttempts       = 3
-	DefaultConcurrency       = 4
-	DefaultBatchSize         = 10
-	DefaultPollInterval      = 250 * time.Millisecond
-	DefaultVisibilityTimeout = 5 * time.Minute
-	DefaultReapInterval      = 30 * time.Second
-	DefaultShutdownTimeout   = 30 * time.Second
-	DefaultBaseBackoff       = 1 * time.Second
-	DefaultMaxBackoff        = 1 * time.Hour
-	DefaultBackoffJitter     = 0.25
+	DefaultTable                 = "gocake_jobs"
+	DefaultCronLocksTable        = "gocake_cron_locks"
+	DefaultQueue                 = "default"
+	DefaultMaxAttempts           = 3
+	DefaultConcurrency           = 4
+	DefaultBatchSize             = 10
+	DefaultPollInterval          = 250 * time.Millisecond
+	DefaultSchedulerPollInterval = 1 * time.Second
+	DefaultCronLeaseDuration     = 30 * time.Second
+	DefaultVisibilityTimeout     = 5 * time.Minute
+	DefaultReapInterval          = 30 * time.Second
+	DefaultShutdownTimeout       = 30 * time.Second
+	DefaultBaseBackoff           = 1 * time.Second
+	DefaultMaxBackoff            = 1 * time.Hour
+	DefaultBackoffJitter         = 0.25
 )
 
 const dbTimeLayout = "2006-01-02 15:04:05.000000"
