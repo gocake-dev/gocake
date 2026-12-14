@@ -1,0 +1,76 @@
+name: Deploy Docs & llms.txt
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "scripts/docscheck/**"
+      - "skills/**"
+      - "llms.txt"
+      - ".github/workflows/docs.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Hugo Site & llms.txt Feeds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "^1.27.0"
+          check-latest: true
+          cache: true
+
+      - name: Setup Hugo
+        uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: latest
+          extended: true
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build site, verify samples/packages/pages, and emit llms-*.txt feeds
+        run: |
+          go -C scripts/docscheck test -race -count=1 ./...
+          go run ./scripts/docscheck/main.go samples
+          go run ./scripts/docscheck/main.go packages
+          go run ./scripts/docscheck/main.go pages
+          hugo -s docs --minify --baseURL "${{ steps.pages.outputs.base_url }}/"
+          go run ./scripts/docscheck/main.go llms docs/public --check-root --base-url "${{ steps.pages.outputs.base_url }}"
+          for f in llms.txt llms-full.txt llms-scaffold.txt llms-orm.txt llms-auth.txt llms-jobs.txt llms-realtime.txt llms-deploy.txt; do
+            test -s "docs/public/$f"
+          done
+          cp skills/gocake/SKILL.md docs/public/SKILL.md
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/public
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

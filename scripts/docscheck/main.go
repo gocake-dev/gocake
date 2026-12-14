@@ -531,6 +531,7 @@ type llmsOptions struct {
 	DeviationsDir string
 	OutDir        string
 	RootIndexPath string
+	BaseURL       string
 	CheckRoot     bool
 	WriteRoot     bool
 }
@@ -620,18 +621,26 @@ func defaultLLMsOptions(outDir string) llmsOptions {
 }
 
 func parseLLMsArgs(args []string) (llmsOptions, error) {
-	var outDir string
+	var outDir, baseURL string
 	var checkRoot, writeRoot bool
-	for _, arg := range args {
-		switch arg {
-		case "--check-root":
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--check-root":
 			checkRoot = true
-		case "--write-root":
+		case arg == "--write-root":
 			writeRoot = true
-		default:
-			if strings.HasPrefix(arg, "-") {
-				return llmsOptions{}, fmt.Errorf("unknown flag %q", arg)
+		case arg == "--base-url":
+			if i+1 >= len(args) {
+				return llmsOptions{}, fmt.Errorf("missing value for --base-url")
 			}
+			i++
+			baseURL = strings.TrimSpace(args[i])
+		case strings.HasPrefix(arg, "--base-url="):
+			baseURL = strings.TrimSpace(strings.TrimPrefix(arg, "--base-url="))
+		case strings.HasPrefix(arg, "-"):
+			return llmsOptions{}, fmt.Errorf("unknown flag %q", arg)
+		default:
 			if outDir != "" {
 				return llmsOptions{}, fmt.Errorf("unexpected extra argument %q", arg)
 			}
@@ -639,6 +648,7 @@ func parseLLMsArgs(args []string) (llmsOptions, error) {
 		}
 	}
 	opts := defaultLLMsOptions(outDir)
+	opts.BaseURL = strings.TrimRight(baseURL, "/")
 	opts.CheckRoot = checkRoot
 	opts.WriteRoot = writeRoot
 	return opts, nil
@@ -647,7 +657,7 @@ func parseLLMsArgs(args []string) (llmsOptions, error) {
 func checkLLMs(args []string) {
 	opts, err := parseLLMsArgs(args)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "usage: docscheck llms [outDir] [--check-root] [--write-root]\n%v\n", err)
+		fmt.Fprintf(os.Stderr, "usage: docscheck llms [outDir] [--check-root] [--write-root] [--base-url <url>]\n%v\n", err)
 		os.Exit(2)
 	}
 	report, err := generateLLMs(opts)
@@ -735,7 +745,8 @@ func generateLLMs(opts llmsOptions) (llmsReport, error) {
 	emitted["llms-full.txt"] = strings.TrimSpace(full.String()) + "\n"
 
 	// 3. llms.txt
-	indexBody := buildLLMsIndex(pagesBySlug)
+	rootIndexBody := buildLLMsIndex(pagesBySlug, "")
+	indexBody := buildLLMsIndex(pagesBySlug, opts.BaseURL)
 	emitted["llms.txt"] = indexBody
 
 	// Write all files and validate every invariant.
@@ -753,7 +764,7 @@ func generateLLMs(opts llmsOptions) (llmsReport, error) {
 		report.SliceSizes[name] = len(body)
 	}
 
-	if err := validateLLMsIndex(opts.OutDir, emitted["llms.txt"], pagesBySlug); err != nil {
+	if err := validateLLMsIndex(opts.OutDir, emitted["llms.txt"], opts.BaseURL, pagesBySlug); err != nil {
 		return report, err
 	}
 	rootPath := opts.RootIndexPath
@@ -761,7 +772,7 @@ func generateLLMs(opts llmsOptions) (llmsReport, error) {
 		rootPath = "llms.txt"
 	}
 	if opts.WriteRoot {
-		if err := os.WriteFile(rootPath, []byte(emitted["llms.txt"]), 0o600); err != nil {
+		if err := os.WriteFile(rootPath, []byte(rootIndexBody), 0o600); err != nil {
 			return report, fmt.Errorf("write root %s: %w", rootPath, err)
 		}
 	}
@@ -770,7 +781,7 @@ func generateLLMs(opts llmsOptions) (llmsReport, error) {
 		if rerr != nil {
 			return report, fmt.Errorf("read root %s for freshness check: %w (run: go run ./scripts/docscheck/main.go llms --write-root)", rootPath, rerr)
 		}
-		if !bytes.Equal(rootBytes, []byte(emitted["llms.txt"])) {
+		if !bytes.Equal(rootBytes, []byte(rootIndexBody)) {
 			return report, fmt.Errorf("root %s is out of sync with generated %s/llms.txt (run: go run ./scripts/docscheck/main.go llms --write-root)", rootPath, opts.OutDir)
 		}
 	}
@@ -1196,17 +1207,22 @@ func orderDocPages(pages []docPage) []docPage {
 	return sorted
 }
 
-func buildLLMsIndex(pages map[string]docPage) string {
+func buildLLMsIndex(pages map[string]docPage, baseURL string) string {
+	prefix := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	fullURL := func(path string) string {
+		return prefix + path
+	}
+
 	var buf strings.Builder
 	buf.WriteString("# GoCake\n\n")
 	buf.WriteString("> Batteries-included, convention-over-configuration web and JSON REST API framework for Go (CakePHP 5 port). Generic ORM (`*orm.Table[E]`), declarative `*scaffold.Scaffold[E]` HTML/JSON CRUD, split Web+Bearer auth & OAuth2+PKCE, pure-Go DB-backed `jobs` & cron, `mailer` HTTP transports, `realtime` SSE/WebSockets, and zero-lock-in `deploy`.\n\n")
 
 	buf.WriteString("## Topic Slices\n\n")
-	buf.WriteString("Load only the topic slice matching your task instead of `/llms-full.txt`:\n\n")
+	fmt.Fprintf(&buf, "Load only the topic slice matching your task instead of `%s`:\n\n", fullURL("/llms-full.txt"))
 	for _, spec := range llmsTopicSlices {
-		fmt.Fprintf(&buf, "- [%s](/%s): %s\n", strings.TrimPrefix(spec.Title, "GoCake — "), spec.Filename, spec.Description)
+		fmt.Fprintf(&buf, "- [%s](%s): %s\n", strings.TrimPrefix(spec.Title, "GoCake — "), fullURL("/"+spec.Filename), spec.Description)
 	}
-	buf.WriteString("- [Full Documentation](/llms-full.txt): complete GoCake guide concatenation with compiled Go samples.\n\n")
+	fmt.Fprintf(&buf, "- [Full Documentation](%s): complete GoCake guide concatenation with compiled Go samples.\n\n", fullURL("/llms-full.txt"))
 
 	buf.WriteString("## Core Guides\n\n")
 	coreSlugs := []string{
@@ -1232,9 +1248,9 @@ func buildLLMsIndex(pages map[string]docPage) string {
 		if !ok {
 			continue
 		}
-		link := "/" + slug + "/"
+		link := fullURL("/" + slug + "/")
 		if slug == "_index" {
-			link = "/"
+			link = fullURL("/")
 		}
 		label := p.Title
 		if slug == "_index" {
@@ -1276,7 +1292,7 @@ func validateEmittedLLMsFile(name, body string) error {
 	return nil
 }
 
-func validateLLMsIndex(outDir, indexBody string, pages map[string]docPage) error {
+func validateLLMsIndex(outDir, indexBody, baseURL string, pages map[string]docPage) error {
 	if len(indexBody) > maxLLMsTxtChars {
 		return fmt.Errorf("llms.txt exceeds %d chars (%d chars)", maxLLMsTxtChars, len(indexBody))
 	}
@@ -1284,23 +1300,33 @@ func validateLLMsIndex(outDir, indexBody string, pages map[string]docPage) error
 	if tokens >= maxLLMsTxtTokens {
 		return fmt.Errorf("llms.txt exceeds %d-token budget (estimated %d tokens)", maxLLMsTxtTokens, tokens)
 	}
-	requiredLinks := []string{"/llms-full.txt"}
+	prefix := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	requiredPaths := []string{"/llms-full.txt"}
 	for _, s := range llmsTopicSlices {
-		requiredLinks = append(requiredLinks, "/"+s.Filename)
+		requiredPaths = append(requiredPaths, "/"+s.Filename)
 	}
-	for _, link := range requiredLinks {
+	for _, relPath := range requiredPaths {
+		link := prefix + relPath
 		if !strings.Contains(indexBody, "("+link+")") {
 			return fmt.Errorf("llms.txt is missing link to %s", link)
 		}
-		targetFile := filepath.Join(outDir, strings.TrimPrefix(link, "/"))
+		targetFile := filepath.Join(outDir, strings.TrimPrefix(relPath, "/"))
 		info, err := os.Stat(targetFile)
 		if err != nil || info.Size() == 0 {
 			return fmt.Errorf("llms.txt target %s does not exist or is empty", targetFile)
 		}
 	}
-	mdLinkRe := regexp.MustCompile(`\]\((/[^)]+)\)`)
+	mdLinkRe := regexp.MustCompile(`\]\(([^)]+)\)`)
 	for _, m := range mdLinkRe.FindAllStringSubmatch(indexBody, -1) {
 		target := m[1]
+		if prefix != "" {
+			if !strings.HasPrefix(target, prefix+"/") {
+				continue
+			}
+			target = strings.TrimPrefix(target, prefix)
+		} else if !strings.HasPrefix(target, "/") {
+			continue
+		}
 		if strings.HasSuffix(target, ".txt") {
 			continue
 		}

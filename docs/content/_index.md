@@ -56,5 +56,5 @@ source and checked against CakePHP's own test suite, case by case.
 GoCake publishes compiled-sample-backed documentation feeds and an official
 agent skill (`skills/gocake/SKILL.md`):
 
-- [`/llms.txt`](/llms.txt): compact index (under 1,500 tokens) pointing to focused topic slices ([`/llms-scaffold.txt`](/llms-scaffold.txt), [`/llms-orm.txt`](/llms-orm.txt), [`/llms-auth.txt`](/llms-auth.txt), [`/llms-jobs.txt`](/llms-jobs.txt), [`/llms-realtime.txt`](/llms-realtime.txt), [`/llms-deploy.txt`](/llms-deploy.txt)) and [`/llms-full.txt`](/llms-full.txt).
+- [`llms.txt`](llms.txt): compact index (under 1,500 tokens) pointing to focused topic slices ([`llms-scaffold.txt`](llms-scaffold.txt), [`llms-orm.txt`](llms-orm.txt), [`llms-auth.txt`](llms-auth.txt), [`llms-jobs.txt`](llms-jobs.txt), [`llms-realtime.txt`](llms-realtime.txt), [`llms-deploy.txt`](llms-deploy.txt)) and [`llms-full.txt`](llms-full.txt).
 - `skills/gocake/SKILL.md`: concise workflow (`cake inspect --json`, `gocake new`, `cake dev`, `cake deploy check`), anti-reinvention rules, and canonical primitives.
