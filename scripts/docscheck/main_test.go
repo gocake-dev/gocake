@@ -146,19 +146,28 @@ func TestValidateLLMsIndexBudgetAndLinks(t *testing.T) {
 		}
 	}
 	pages := map[string]docPage{"_index": {Slug: "_index", Title: "Introduction"}}
-	valid := buildLLMsIndex(pages)
-	if err := validateLLMsIndex(tmp, valid, pages); err != nil {
+	valid := buildLLMsIndex(pages, "")
+	if err := validateLLMsIndex(tmp, valid, "", pages); err != nil {
 		t.Fatalf("valid index rejected: %v", err)
 	}
 
 	bloated := valid + strings.Repeat("word ", 2000)
-	if err := validateLLMsIndex(tmp, bloated, pages); err == nil {
+	if err := validateLLMsIndex(tmp, bloated, "", pages); err == nil {
 		t.Fatal("expected token/char budget error for bloated llms.txt, got nil")
 	}
 
 	missingSlice := strings.ReplaceAll(valid, "/llms-jobs.txt", "/other.txt")
-	if err := validateLLMsIndex(tmp, missingSlice, pages); err == nil {
+	if err := validateLLMsIndex(tmp, missingSlice, "", pages); err == nil {
 		t.Fatal("expected missing slice link error, got nil")
+	}
+
+	const hostedBase = "https://gocake-dev.github.io/gocake"
+	hosted := buildLLMsIndex(pages, hostedBase)
+	if !strings.Contains(hosted, "(https://gocake-dev.github.io/gocake/llms-scaffold.txt)") {
+		t.Fatalf("expected absolute hosted slice link, got:\n%s", hosted)
+	}
+	if err := validateLLMsIndex(tmp, hosted, hostedBase, pages); err != nil {
+		t.Fatalf("valid hosted index rejected: %v", err)
 	}
 }
 
@@ -224,6 +233,26 @@ func TestParseLLMsArgs(t *testing.T) {
 	}
 	if opts.OutDir != defaultLLMsOutDir || !opts.WriteRoot {
 		t.Fatalf("unexpected opts: %+v", opts)
+	}
+
+	opts, err = parseLLMsArgs([]string{"docs/public", "--check-root", "--base-url", "https://gocake-dev.github.io/gocake/"})
+	if err != nil {
+		t.Fatalf("parseLLMsArgs(--base-url) error = %v", err)
+	}
+	if opts.BaseURL != "https://gocake-dev.github.io/gocake" || !opts.CheckRoot {
+		t.Fatalf("unexpected opts with --base-url: %+v", opts)
+	}
+
+	opts, err = parseLLMsArgs([]string{"--base-url=https://example.com/docs/"})
+	if err != nil {
+		t.Fatalf("parseLLMsArgs(--base-url=...) error = %v", err)
+	}
+	if opts.BaseURL != "https://example.com/docs" {
+		t.Fatalf("unexpected opts with --base-url=: %+v", opts)
+	}
+
+	if _, err := parseLLMsArgs([]string{"--base-url"}); err == nil {
+		t.Fatal("expected error for missing --base-url value")
 	}
 
 	if _, err := parseLLMsArgs([]string{"--bogus"}); err == nil {
