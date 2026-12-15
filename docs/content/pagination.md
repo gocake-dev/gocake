@@ -56,7 +56,12 @@ func (c *ArticlesController) Index(ctx context.Context) error {
 
 A requested sort reaches the query only when it is a column of the
 paginated table, so `?sort=Users.password`, or anything else that is
-not one of its columns, is dropped instead of reaching SQL. Every column
+not one of its columns, is dropped instead of reaching SQL. When paginating a
+repository that exposes `PrimaryKey() []string` (every `*orm.Table[E]`), the
+paginator automatically appends `<alias>.<pk> <dir>` as a deterministic
+tie-breaker whenever the active order does not already include the primary key,
+preventing duplicate or skipped records across pages (`paging.ResolveOrder`
+exposes the same validated total order for exports and reports). Every column
 counts, the hidden ones too: without sort keys, `?sort=password` or
 `?sort=reset_token` orders the page by a value the page never shows, and
 the order of the rows tells a client something about it (which account's

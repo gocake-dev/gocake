@@ -333,6 +333,9 @@ func (s *Server) Run(req *ServerRequest) (*Response, error) {
 			return nil, err
 		}
 	}
+	if container != nil {
+		req = WithContainer(req, container)
+	}
 	s.lastRequest = req
 
 	resp, err := NewRunner().Run(queue, req, s.app)
@@ -420,7 +423,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.config.BasePath != "" {
 			req = req.WithAttribute("base", s.config.BasePath).WithAttribute("webroot", s.config.BasePath+"/")
 		}
-		resp, cookie, err = s.runWithSession(r.Context(), req)
+		reqCtx := r.Context()
+		if ca, ok := s.app.(interface {
+			ContainerContext(context.Context) *core.Container
+		}); ok {
+			if c := ca.ContainerContext(reqCtx); c != nil {
+				reqCtx = WithContainerContext(reqCtx, c)
+				req = req.WithAttribute(DefaultContainerAttribute, c).WithContext(reqCtx)
+			}
+		} else if ca, ok := s.app.(core.ContainerApplication); ok {
+			if c := ca.Container(); c != nil {
+				reqCtx = WithContainerContext(reqCtx, c)
+				req = req.WithAttribute(DefaultContainerAttribute, c).WithContext(reqCtx)
+			}
+		}
+		resp, cookie, err = s.runWithSession(reqCtx, req)
 	}
 	if err == nil && resp == nil {
 		err = ErrNoResponse

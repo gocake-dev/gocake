@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -432,4 +433,198 @@ func TestContainerDefinitionIDsAndLookup(t *testing.T) {
 	if _, ok := c.Definition("missing"); ok {
 		t.Fatal("expected missing definition to return false")
 	}
+}
+
+type pricer interface {
+	Price(base int) int
+}
+
+type basePricer struct {
+	id int
+}
+
+func (basePricer) Price(base int) int { return base }
+
+type wrapPricer struct {
+	inner pricer
+	fn    func(int) int
+}
+
+func (w wrapPricer) Price(base int) int { return w.fn(w.inner.Price(base)) }
+
+type lazyPricerProvider struct {
+	calls int
+}
+
+func (*lazyPricerProvider) Provides() []string { return []string{"pricer"} }
+func (p *lazyPricerProvider) Services(_ context.Context, c *Container) error {
+	p.calls++
+	ProvideShared(c, "pricer", func(context.Context, *Container) (pricer, error) {
+		return basePricer{id: p.calls}, nil
+	})
+	return nil
+}
+
+func TestContainerProvideAndDecorate(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("single decoration and lazy provider", func(t *testing.T) {
+		c := NewContainer(NewConfigure())
+		prov := &lazyPricerProvider{}
+		if err := c.AddServiceProvider(ctx, prov); err != nil {
+			t.Fatal(err)
+		}
+		if err := Decorate(ctx, c, "pricer", func(_ context.Context, _ *Container, inner pricer) (pricer, error) {
+			return wrapPricer{inner: inner, fn: func(v int) int { return v + 10 }}, nil
+		}); err != nil {
+			t.Fatalf("Decorate: %v", err)
+		}
+		if prov.calls != 1 {
+			t.Fatalf("provider calls = %d, want 1", prov.calls)
+		}
+		svc, err := Service[pricer](ctx, c, "pricer")
+		if err != nil {
+			t.Fatalf("Service: %v", err)
+		}
+		if got := svc.Price(100); got != 110 {
+			t.Fatalf("Price(100) = %d, want 110", got)
+		}
+	})
+
+	t.Run("chained multi-plugin decoration order", func(t *testing.T) {
+		c := NewContainer(NewConfigure())
+		ProvideShared(c, "pricer", func(context.Context, *Container) (pricer, error) {
+			return basePricer{}, nil
+		})
+		// Plugin A multiplies by 2; Plugin B adds 5.
+		// Outer-most (B) runs around A around base: base(10)=10 -> A(10)=20 -> B(20)=25.
+		if err := Decorate(ctx, c, "pricer", func(_ context.Context, _ *Container, inner pricer) (pricer, error) {
+			return wrapPricer{inner: inner, fn: func(v int) int { return v * 2 }}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := Decorate(ctx, c, "pricer", func(_ context.Context, _ *Container, inner pricer) (pricer, error) {
+			return wrapPricer{inner: inner, fn: func(v int) int { return v + 5 }}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		svc, err := Service[pricer](ctx, c, "pricer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := svc.Price(10); got != 25 {
+			t.Fatalf("chained Price(10) = %d, want 25", got)
+		}
+	})
+
+	t.Run("type mismatch returns ErrContainer", func(t *testing.T) {
+		c := NewContainer(NewConfigure())
+		c.Add("wrong", "not-a-pricer")
+		if err := Decorate(ctx, c, "wrong", func(_ context.Context, _ *Container, inner pricer) (pricer, error) {
+			return inner, nil
+		}); err != nil {
+			t.Fatalf("Decorate registration should succeed: %v", err)
+		}
+		if _, err := Service[pricer](ctx, c, "wrong"); !errors.Is(err, ErrContainer) {
+			t.Fatalf("err = %v, want ErrContainer", err)
+		}
+	})
+
+	t.Run("missing service returns ErrServiceNotFound", func(t *testing.T) {
+		c := NewContainer(NewConfigure())
+		err := Decorate(ctx, c, "missing", func(_ context.Context, _ *Container, inner pricer) (pricer, error) {
+			return inner, nil
+		})
+		if !errors.Is(err, ErrServiceNotFound) {
+			t.Fatalf("err = %v, want ErrServiceNotFound", err)
+		}
+	})
+
+	t.Run("shared vs transient semantics", func(t *testing.T) {
+		c := NewContainer(NewConfigure())
+		var sharedBuilds, transientBuilds atomic.Int64
+
+		ProvideShared(c, "shared", func(context.Context, *Container) (*person, error) {
+			sharedBuilds.Add(1)
+			return &person{Name: "s"}, nil
+		})
+		if err := Decorate(ctx, c, "shared", func(_ context.Context, _ *Container, inner *person) (*person, error) {
+			inner.Name += "-dec"
+			return inner, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		Provide(c, "transient", func(context.Context, *Container) (*person, error) {
+			transientBuilds.Add(1)
+			return &person{Name: "t"}, nil
+		})
+		if err := Decorate(ctx, c, "transient", func(_ context.Context, _ *Container, inner *person) (*person, error) {
+			inner.Name += "-dec"
+			return inner, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		s1, err := Service[*person](ctx, c, "shared")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s2, err := Service[*person](ctx, c, "shared")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s1 != s2 || s1.Name != "s-dec" || sharedBuilds.Load() != 1 {
+			t.Fatalf("shared: s1=%p s2=%p name=%q builds=%d", s1, s2, s1.Name, sharedBuilds.Load())
+		}
+
+		t1, err := Service[*person](ctx, c, "transient")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t2, err := Service[*person](ctx, c, "transient")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if t1 == t2 || t1.Name != "t-dec" || t2.Name != "t-dec" || transientBuilds.Load() != 2 {
+			t.Fatalf("transient: t1=%p t2=%p builds=%d", t1, t2, transientBuilds.Load())
+		}
+	})
+
+	t.Run("concurrent resolution safety", func(t *testing.T) {
+		c := NewContainer(NewConfigure())
+		ProvideShared(c, "pricer", func(context.Context, *Container) (pricer, error) {
+			return basePricer{}, nil
+		})
+		if err := Decorate(ctx, c, "pricer", func(_ context.Context, _ *Container, inner pricer) (pricer, error) {
+			return wrapPricer{inner: inner, fn: func(v int) int { return v * 3 }}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := Decorate(ctx, c, "pricer", func(_ context.Context, _ *Container, inner pricer) (pricer, error) {
+			return wrapPricer{inner: inner, fn: func(v int) int { return v + 7 }}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var wg sync.WaitGroup
+		errs := make(chan error, 64)
+		for range 64 {
+			wg.Go(func() {
+				svc, err := Service[pricer](ctx, c, "pricer")
+				if err != nil {
+					errs <- err
+					return
+				}
+				if got := svc.Price(5); got != 22 {
+					errs <- errors.New("unexpected decorated price")
+				}
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Error(err)
+		}
+	})
 }

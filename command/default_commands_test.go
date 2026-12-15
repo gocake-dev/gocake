@@ -1,11 +1,13 @@
 package command_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/gocake-dev/gocake/cakehttp"
 	"github.com/gocake-dev/gocake/command"
 	"github.com/gocake-dev/gocake/console"
+	"github.com/gocake-dev/gocake/core"
 	"github.com/gocake-dev/gocake/migrations"
 	"github.com/gocake-dev/gocake/routing"
 )
@@ -66,5 +68,45 @@ func TestAddDefaultCommands(t *testing.T) {
 	if !minimal.Has("version") || !minimal.Has("inspect") || !minimal.Has("bake model") ||
 		!minimal.Has("deploy check") || !minimal.Has("deploy init") || !minimal.Has("deploy run") {
 		t.Errorf("expected version, inspect, deploy, and bake commands to be registered, got keys: %v", minimal.Keys())
+	}
+}
+
+type samplePluginMigration struct{ migrations.BaseMigration }
+
+func (*samplePluginMigration) Change(context.Context) error { return nil }
+
+type samplePluginCmd struct{ console.BaseCommand }
+
+func (*samplePluginCmd) Execute(context.Context, *console.Arguments, *console.ConsoleIo) (int, error) {
+	return console.CodeSuccess, nil
+}
+
+type cliWiringPlugin struct {
+	*core.BasePlugin
+}
+
+func (p *cliWiringPlugin) Migrations(src *migrations.Source) {
+	src.Add(20260101000001, &samplePluginMigration{})
+}
+
+func (p *cliWiringPlugin) Console(cmds *console.CommandCollection) *console.CommandCollection {
+	return cmds.Add("crm sync", &samplePluginCmd{})
+}
+
+func TestAddDefaultCommandsAutoWiresPluginMigrationsAndConsole(t *testing.T) {
+	app := cakehttp.NewBaseApplication("", nil, nil)
+	if err := app.AddPlugin(&cliWiringPlugin{
+		BasePlugin: core.NewBasePlugin(core.PluginOptions{Name: "CrmPlugin"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := migrations.NewSource()
+	cmds := command.AddDefaultCommands(console.NewCommandCollection(), app, routing.NewRouteCollection(), source)
+
+	if _, ok := source.Plugin("CrmPlugin"); !ok {
+		t.Fatal("AddDefaultCommands did not wire plugin migrations")
+	}
+	if !cmds.Has("crm sync") {
+		t.Fatalf("AddDefaultCommands did not wire plugin console command; keys=%v", cmds.Keys())
 	}
 }

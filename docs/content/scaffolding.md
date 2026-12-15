@@ -332,6 +332,29 @@ you can configure `scaffold.Scaffold[E]` directly:
 - `Filters`: declare exact-match dropdown filters (`scaffold.FilterExact`)
   or substring search filters (`scaffold.FilterSearch`) to render a Bootstrap
   filter bar on `index` and apply validated `WHERE` clauses automatically.
+- **Named UI slots**: the built-in `Scaffolds/*.html` templates expose
+  `scaffold.index.actions` / `<scope>.index.actions`,
+  `scaffold.view.sidebar` / `<scope>.view.sidebar`,
+  `scaffold.view.after_details` / `<scope>.view.after_details`, and
+  `scaffold.form.after_fields` / `<scope>.form.after_fields` so plugins can
+  inject panels and actions with zero template overrides.
+- **Soft-delete awareness**: when the table has an attached
+  `*orm.SoftDeleteBehavior`, its `deleted_at` column is automatically omitted
+  from default forms, index tables, detail views, and CSV exports unless
+  explicitly named in `IndexFields`, `ViewFields`, or `FormFields`.
+- **Custom fields**: when the table has an attached `*orm.CustomFieldsBehavior`
+  (or `CustomFields` / `CustomFieldsFunc` is set on `Scaffold[E]`), add/edit
+  forms automatically render typed `custom_fields[<key>]` controls with
+  field-level validation errors, marshal HTML form and nested JSON payloads
+  into the `json.RawMessage` column, display labeled values on `view`, and
+  expand active custom fields into individual labeled columns in CSV exports.
+- **Opt-in CSV export**: set `ExportCSV: true` (and optional `ExportCSVMaxRows`,
+  default `10000`) to stream RFC 4180 CSV via `cakehttp.StreamResponse` in
+  bounded batches on `GET /<controller>?format=csv` or `Accept: text/csv`,
+  deterministically ordered and honoring `Authorize("index")`, `ScopeQuery`,
+  `Filters`, `IndexFields`, `CustomFields`, and `FieldFormatters`. Leading
+  formula triggers (`=`, `+`, `-`, `@`, `\t`, `\r`) are neutralized with a
+  leading `'` by default (set `ExportCSVAllowFormulas: true` to opt out).
 - Failed `AddDelete` application rules and database foreign-key conflicts
   flash an error alert (`alert-danger`) and redirect back to the index (or
   return `409 Conflict` JSON in API mode).

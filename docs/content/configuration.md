@@ -278,7 +278,8 @@ loads a plugin only when the setting `debug` is true, `OnlyCLI` only in a
 console command, and `Optional` skips a plugin that is not installed
 instead of failing with `core.ErrMissingPlugin`. Each plugin can switch
 its hooks (`core.HookBootstrap`, `HookRoutes`, `HookMiddleware`,
-`HookConsole`, `HookServices`, `HookEvents`, `HookJobs`, `HookRealtime`) on and
+`HookConsole`, `HookServices`, `HookEvents`, `HookJobs`, `HookRealtime`,
+`HookMigrations`, `HookTemplates`, `HookPermissions`) on and
 off; `With(hook)` yields the plugins that have that hook on.
 
 ```go
@@ -322,6 +323,16 @@ without a method has nothing to do for that hook.
 | routes | `Routes(*routing.RouteBuilder)` (`routing.RoutesPlugin`) | `routing.PluginRoutes` |
 | middleware | `Middleware(*cakehttp.MiddlewareQueue) *cakehttp.MiddlewareQueue` (`cakehttp.MiddlewarePlugin`) | `cakehttp.PluginMiddleware` |
 | console | `Console(*console.CommandCollection) *console.CommandCollection` (`console.ConsolePlugin`), or `Commands() map[string]console.Command` (`console.CommandsPlugin`) | `console.PluginConsole` |
+| migrations | `Migrations(*migrations.Source)` (`migrations.MigrationsPlugin`) | `migrations.PluginMigrations` (auto-wired by `command.AddDefaultCommands`; isolated `<plugin>_phinxlog` schema tables via `Migrations.MigrateAll` or CLI `cake migrations migrate --all` / `status --all`) |
+| templates | `Templates() fs.FS` (`view.TemplatesPlugin`), optional `Cells(*view.Templates)` (`view.CellsPlugin`), `Slots(*view.Templates)` (`view.SlotsPlugin`) | `view.PluginTemplates` |
+| permissions | `Permissions(*authorization.PermissionRegistry)` (`authorization.PermissionsPlugin`) | `authorization.PluginPermissions` |
+
+Use `command.WirePlugins(ctx, app.Plugins(), command.PluginTargets{...})` to
+fan out all enabled plugin hooks (bootstrap, services, events, routes,
+templates/cells/slots, migrations, permissions, middleware, and console) in a
+single startup call, and `command.AddDefaultCommands` automatically wires
+`migrations.PluginMigrations` and `console.PluginConsole` whenever `app`
+implements `core.PluginApplication`.
 
 An application that has a `Plugins() *core.PluginCollection` method is a
 `core.PluginApplication`: the command runner bootstraps its plugins after
@@ -462,6 +473,20 @@ Ids the container does not know are asked of the containers added with
 fails with `core.ErrCircularService`. `core.NewServiceConfig(config)`
 gives a service read-only access to settings (`Get` with a default,
 `Has`).
+
+For compile-time-safe registration and plugin decoration without untyped
+`any` casts, use `core.Provide[T]`, `core.ProvideShared[T]`, and
+`core.Decorate[T]`: `Decorate[T]` resolves the existing definition via
+`Extend` (triggering lazy `ServiceProvider` registration if needed), wraps
+the previous concrete/factory in registration order so multiple plugins can
+compose decorators on the same service ID, preserves `shared` caching, and
+returns an error wrapping `core.ErrContainer` on type mismatch (or
+`core.ErrServiceNotFound` when the ID is missing). When running under
+`cakehttp.Server` or `cakehttp.BaseApplication`, the application container is
+automatically attached to each request and context so middleware, controllers,
+scaffold hooks, and view cells can resolve services via
+`cakehttp.ContainerFromRequest(req)`, `cakehttp.ContainerFromContext(ctx)`, or
+`c.Container()` on any `controller.BaseController`.
 
 ### Plugin services and event listeners
 

@@ -236,6 +236,14 @@ func (r *ServerRequest) HTTPRequest() *http.Request { return r.r }
 // for ServerConfig.ShutdownTimeout); pass it to database calls.
 func (r *ServerRequest) Context() context.Context { return r.r.Context() }
 
+// WithContext returns a copy of the request whose underlying *http.Request
+// carries ctx.
+func (r *ServerRequest) WithContext(ctx context.Context) *ServerRequest {
+	c := *r
+	c.r = r.r.WithContext(ctx)
+	return &c
+}
+
 // Method returns the HTTP method in upper case: the one the client sent,
 // or the one a `_method` field or X-Http-Method-Override header asked for
 // (see ReadServerRequest). Routing, IsMethod, the CSRF middleware and

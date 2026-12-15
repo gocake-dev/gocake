@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/gocake-dev/gocake/core"
 	"github.com/gocake-dev/gocake/event"
@@ -56,6 +57,7 @@ type BaseApplication struct {
 	configDir        string
 	plugins          *core.PluginCollection
 	eventManager     *event.Manager
+	containerMu      sync.Mutex
 	container        *core.Container
 	handler          Handler
 	middlewareFn     func(*MiddlewareQueue) *MiddlewareQueue
@@ -244,8 +246,10 @@ func (a *BaseApplication) Container() *core.Container {
 }
 
 // ContainerContext is like Container, passing ctx to plugin Services hooks and
-// the Application.buildContainer event.
+// the Application.buildContainer event. It is safe for concurrent use.
 func (a *BaseApplication) ContainerContext(ctx context.Context) *core.Container {
+	a.containerMu.Lock()
+	defer a.containerMu.Unlock()
 	if a.container != nil {
 		return a.container
 	}
@@ -268,12 +272,16 @@ func (a *BaseApplication) buildContainer(ctx context.Context) *core.Container {
 	return c
 }
 
-// Handle registers the request and container in the DI container, updates the
-// request context hook, and delegates to the application's handler.
+// Handle attaches the application's DI container to req (via WithContainer),
+// registers the request and container in the DI container, updates the request
+// context hook, and delegates to the application's handler.
 func (a *BaseApplication) Handle(req *ServerRequest) (*Response, error) {
 	c := a.ContainerContext(req.Context())
 	c.Add("ServerRequest", req)
 	c.Add("Container", c)
+	if ContainerFromRequest(req) != c {
+		req = WithContainer(req, c)
+	}
 	if a.onRequest != nil {
 		a.onRequest(req)
 	}

@@ -45,3 +45,19 @@ func RenderArticle(ctx context.Context, fsys fs.FS, title, body string) (string,
 
 See [The user interface](/front-end/) for layout assets (`view.AssetURL` and
 `{{asset "..."}}`), Bootstrap styling, and confirmation buttons.
+
+## Plugin templates and named UI slots
+
+Plugins can ship embedded templates by implementing `view.TemplatesPlugin`
+(`Templates() fs.FS`), plus optional `view.CellsPlugin` (`Cells(*view.Templates)`)
+and `view.SlotsPlugin` (`Slots(*view.Templates)`). Call
+`view.PluginTemplates(plugins, templates)` at startup to wire every plugin whose
+`core.HookTemplates` hook is enabled; application overrides under
+`templates/plugin/<PluginName>/...` always take precedence over plugin templates.
+
+To extend layouts, toolbars, and detail sidebars without forking templates,
+register contributions on `*view.Templates` with `RegisterSlot(slotName,
+view.SlotContribution{Priority, Cell, Action, Render})`. Lower priorities render
+first (ties broken by registration order). Templates render registered fragments
+via `{{slot "name" arg1 arg2}}` (a no-op when empty) and guard optional wrapper
+markup with `{{hasSlot "name"}}`.

@@ -40,6 +40,7 @@ func (c *StatusCommand) BuildOptionParser(p *console.OptionParser) *console.Opti
 		"Remove *MISSING* migrations from the phinxlog table",
 	).AddOptions(
 		console.OptionConfig{Name: "plugin", Short: "p", Help: "The plugin to check migrations status for"},
+		console.OptionConfig{Name: "all", Short: "a", Boolean: true, Help: "Check application migrations and all registered plugin migrations"},
 		console.OptionConfig{Name: "connection", Short: "c", Default: "default", Help: "The datasource connection to use"},
 		console.OptionConfig{Name: "source", Short: "s", Default: DefaultMigrationFolder, Help: "The folder where your migrations are"},
 		console.OptionConfig{Name: "format", Short: "f", Default: "text", Choices: []string{"text", "json"}, Help: "The output format: text or json. Defaults to text."},
@@ -63,7 +64,11 @@ func (c *StatusCommand) status(ctx context.Context, args *console.Arguments, io 
 		return err
 	}
 	plugin, _ := args.Option("plugin")
+	runAll, _ := args.BooleanOption("all")
 	folder, _ := args.Option("source")
+	if runAll && plugin != "" {
+		return fmt.Errorf("%w: cannot use both `--all` and `--plugin`", ErrInvalidArgument)
+	}
 	format, err := args.Option("format")
 	if err != nil {
 		return err
@@ -71,6 +76,10 @@ func (c *StatusCommand) status(ctx context.Context, args *console.Arguments, io 
 	cleanup, err := args.BooleanOption("cleanup")
 	if err != nil {
 		return err
+	}
+
+	if runAll {
+		return c.statusAll(ctx, args, io, name, folder, format, cleanup)
 	}
 	src, err := resolveSource(c.source, plugin, folder)
 	if err != nil {
@@ -118,6 +127,81 @@ func (c *StatusCommand) status(ctx context.Context, args *console.Arguments, io 
 		return nil
 	}
 	display(migrations, io)
+	return nil
+}
+
+type pluginMigrationStatus struct {
+	Plugin string `json:"plugin"`
+	MigrationStatus
+}
+
+func (c *StatusCommand) statusAll(ctx context.Context, args *console.Arguments, io *console.ConsoleIo, connName, folder, format string, cleanup bool) error {
+	targets := []string{""}
+	if c.source != nil {
+		targets = append(targets, c.source.Plugins()...)
+	}
+	var allJSON []pluginMigrationStatus
+	for _, plug := range targets {
+		src, err := resolveSource(c.source, plug, folder)
+		if err != nil {
+			return err
+		}
+		if plug == "" && len(src.Migrations()) == 0 {
+			continue
+		}
+		manager, err := NewManagerFactory(Options{
+			"plugin":     plug,
+			"source":     folder,
+			"connection": connName,
+		}).CreateManager(ctx, io, src, nil)
+		if err != nil {
+			return err
+		}
+		if cleanup {
+			removed, err := manager.CleanupMissingMigrations(ctx)
+			if err != nil {
+				return err
+			}
+			label := "app"
+			if plug != "" {
+				label = "plugin " + plug
+			}
+			io.Out(fmt.Sprintf("<info>%s: removed %d missing migration(s).</info>", label, removed))
+			continue
+		}
+		statuses, err := manager.Status(ctx)
+		if err != nil {
+			return err
+		}
+		if format == "json" {
+			for _, st := range statuses {
+				allJSON = append(allJSON, pluginMigrationStatus{Plugin: plug, MigrationStatus: st})
+			}
+			continue
+		}
+		if plug == "" {
+			io.Info("Application migrations:")
+		} else {
+			io.Info("Plugin " + plug + " migrations:")
+		}
+		display(statuses, io)
+	}
+	if format == "json" && !cleanup {
+		if allJSON == nil {
+			allJSON = []pluginMigrationStatus{}
+		}
+		var data []byte
+		var err error
+		if verbose, _ := args.BooleanOption("verbose"); verbose {
+			data, err = json.MarshalIndent(allJSON, "", "    ")
+		} else {
+			data, err = json.Marshal(allJSON)
+		}
+		if err != nil {
+			return err
+		}
+		io.Out(string(data))
+	}
 	return nil
 }
 

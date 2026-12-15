@@ -1,4 +1,9 @@
 {{assign "title" .title_for_layout -}}
+{{- $hasSidebar := or (hasSlot "scaffold.view.sidebar") (and .scaffoldSlotScope (hasSlot (printf "%s.view.sidebar" .scaffoldSlotScope))) (and .scaffoldTableSlotScope (ne .scaffoldTableSlotScope .scaffoldSlotScope) (hasSlot (printf "%s.view.sidebar" .scaffoldTableSlotScope)))}}
+{{- if $hasSidebar}}
+<div class="row g-4">
+<div class="col-lg-8">
+{{- end}}
 <div class="{{.pluralVar}} view">
 <h1>View {{.singularHumanName}}</h1>
 <dl class="row">
@@ -7,7 +12,19 @@
 	<dd class="col-sm-9">{{if .URL}}<a href="{{.URL}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}&nbsp;</dd>
 {{- end}}
 </dl>
+{{- slot "scaffold.view.after_details" .scaffoldRecord.Entity}}
+{{- if .scaffoldSlotScope}}{{slot (printf "%s.view.after_details" .scaffoldSlotScope) .scaffoldRecord.Entity}}{{end}}
+{{- if and .scaffoldTableSlotScope (ne .scaffoldTableSlotScope .scaffoldSlotScope)}}{{slot (printf "%s.view.after_details" .scaffoldTableSlotScope) .scaffoldRecord.Entity}}{{end}}
 </div>
+{{- if $hasSidebar}}
+</div>
+<aside class="col-lg-4 scaffold-sidebar">
+{{- slot "scaffold.view.sidebar" .scaffoldRecord.Entity}}
+{{- if .scaffoldSlotScope}}{{slot (printf "%s.view.sidebar" .scaffoldSlotScope) .scaffoldRecord.Entity}}{{end}}
+{{- if and .scaffoldTableSlotScope (ne .scaffoldTableSlotScope .scaffoldSlotScope)}}{{slot (printf "%s.view.sidebar" .scaffoldTableSlotScope) .scaffoldRecord.Entity}}{{end}}
+</aside>
+</div>
+{{- end}}
 <div class="actions d-flex flex-wrap gap-2 mb-4">
 	<a class="btn btn-primary" href="{{.scaffoldRecord.EditURL}}">Edit {{.singularHumanName}}</a>
 	{{(form).PostButton (printf "Delete %s" .singularHumanName) .scaffoldRecord.DeleteURL "confirm" (printf "Are you sure you want to delete # %s?" .scaffoldRecord.Key) "form.class" "d-inline" "class" "btn btn-outline-danger"}}

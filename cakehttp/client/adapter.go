@@ -70,6 +70,9 @@ type HTTPAdapter struct {
 	// DefaultCAFile optionally supplies a default CA bundle path when
 	// options["ssl_cafile"] is not set.
 	DefaultCAFile string
+	// EgressPolicy optionally restricts outbound dials to prevent SSRF.
+	// Can also be set per-client or per-request via options["egress_policy"].
+	EgressPolicy *EgressPolicy
 }
 
 // NewHTTPAdapter creates a default net/http-backed Adapter.
@@ -250,6 +253,8 @@ func (a *HTTPAdapter) Send(ctx context.Context, req *Request, options map[string
 		httpReq.ProtoMinor = 0
 	}
 
+	policy := resolveEgressPolicy(options, a.EgressPolicy)
+
 	transport := a.Transport
 	var ownedTransport *http.Transport
 	if transport == nil {
@@ -259,6 +264,9 @@ func (a *HTTPAdapter) Send(ctx context.Context, req *Request, options map[string
 			// Preserve Content-Encoding: gzip when caller explicitly sets Accept-Encoding,
 			// matching CakePHP's manual response gzip handling.
 			DisableCompression: false,
+		}
+		if policy != nil {
+			ownedTransport.DialContext = NewSafeDialContext(*policy)
 		}
 		if cfg.ProxyURL != "" {
 			proxyStr := cfg.ProxyURL
@@ -276,6 +284,13 @@ func (a *HTTPAdapter) Send(ctx context.Context, req *Request, options map[string
 		}
 		transport = ownedTransport
 		defer ownedTransport.CloseIdleConnections()
+	} else if policy != nil {
+		if base, ok := transport.(*http.Transport); ok {
+			cloned := base.Clone()
+			cloned.DialContext = NewSafeDialContext(*policy)
+			transport = cloned
+			defer cloned.CloseIdleConnections()
+		}
 	}
 
 	httpClient := &http.Client{

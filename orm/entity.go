@@ -584,6 +584,10 @@ func assign(dst reflect.Value, src any) error {
 		case string:
 			dst.SetBytes([]byte(s))
 		default:
+			if rv := reflect.ValueOf(src); rv.Kind() == reflect.Slice && rv.Type().Elem().Kind() == reflect.Uint8 {
+				dst.SetBytes(append([]byte(nil), rv.Bytes()...))
+				return nil
+			}
 			return fail()
 		}
 	default:

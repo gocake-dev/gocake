@@ -7,6 +7,12 @@
 {{- range .scaffoldInputs}}
 	{{.Control (form)}}
 {{- end}}
+{{- range .scaffoldCustomInputs}}
+	{{.HTML}}
+{{- end}}
+{{- slot "scaffold.form.after_fields" .scaffoldEntity}}
+{{- if .scaffoldSlotScope}}{{slot (printf "%s.form.after_fields" .scaffoldSlotScope) .scaffoldEntity}}{{end}}
+{{- if and .scaffoldTableSlotScope (ne .scaffoldTableSlotScope .scaffoldSlotScope)}}{{slot (printf "%s.form.after_fields" .scaffoldTableSlotScope) .scaffoldEntity}}{{end}}
 </fieldset>
 {{(form).Submit "Submit"}}
 {{(form).End}}

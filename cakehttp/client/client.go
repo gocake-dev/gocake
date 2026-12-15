@@ -559,6 +559,15 @@ func (c *Client) SendContext(ctx context.Context, req *Request, options map[stri
 		}
 
 		handleRedirect := resp.IsRedirect() && redirects > 0
+		if handleRedirect {
+			var adapterPolicy *EgressPolicy
+			if ha, ok := c.adapter.(*HTTPAdapter); ok {
+				adapterPolicy = ha.EgressPolicy
+			}
+			if policy := resolveEgressPolicy(adapterOpts, adapterPolicy); policy != nil && policy.blocksRedirects() {
+				return nil, fmt.Errorf("%w: redirects are blocked by egress policy", ErrEgressBlocked)
+			}
+		}
 		redirects--
 		if !handleRedirect {
 			break

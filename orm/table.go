@@ -521,6 +521,13 @@ func (q *Query[E]) SetResult(rows []E) *Query[E] {
 	return q
 }
 
+// Clone returns a shallow-independent copy of the query (with cloned clauses
+// and cleared result cache) so callers can reuse a base query across paginated
+// batches or count/fetch passes without mutating the original.
+func (q *Query[E]) Clone() *Query[E] {
+	return q.clone()
+}
+
 // clone copies the query, its lists too, so that a listener changing the
 // copy leaves q as it was. The copy has no result (SelectQuery::__clone):
 // it runs when asked.

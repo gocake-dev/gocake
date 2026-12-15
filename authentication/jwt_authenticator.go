@@ -9,7 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -49,6 +52,14 @@ type JwtAuthenticatorConfig struct {
 	// JWKS is a JSON Web Key Set (raw JSON bytes or decoded map[string]any with a
 	// "keys" entry) used to verify tokens by their "kid" header.
 	JWKS any
+	// TokenVersionClaim is the optional JWT claim name carrying the user's
+	// token version (for example "ver"). When UseIdentifier is true and both
+	// TokenVersionClaim and TokenVersionField are non-empty, Authenticate
+	// rejects any JWT whose claim does not match the loaded user's field.
+	TokenVersionClaim string
+	// TokenVersionField is the optional user entity/map field name holding the
+	// current token version (for example "token_version").
+	TokenVersionField string
 }
 
 // JwtAuthenticator authenticates requests using JSON Web Tokens (JWT) passed in
@@ -172,7 +183,112 @@ func (j *JwtAuthenticator) Authenticate(req *cakehttp.ServerRequest) (*Result, e
 	if isEmpty(user) {
 		return NewResult(nil, StatusFailureIdentityNotFound, j.identifier.Errors()...), nil
 	}
+	if j.config.TokenVersionClaim != "" && j.config.TokenVersionField != "" {
+		claimVer, hasClaim := payload[j.config.TokenVersionClaim]
+		userVer, hasField := lookupUserField(user, j.config.TokenVersionField)
+		if !hasClaim || !hasField || !tokenVersionsEqual(claimVer, userVer) {
+			return NewResult(nil, StatusFailureCredentialsInvalid, "token version mismatch"), nil
+		}
+	}
 	return NewResult(user, StatusSuccess), nil
+}
+
+func lookupUserField(user any, field string) (any, bool) {
+	if user == nil || field == "" {
+		return nil, false
+	}
+	switch u := user.(type) {
+	case map[string]any:
+		v, ok := u[field]
+		return v, ok
+	case map[string]string:
+		v, ok := u[field]
+		return v, ok
+	case interface{ Get(string) any }:
+		v := u.Get(field)
+		return v, v != nil
+	}
+	rv := reflect.ValueOf(user)
+	for rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return nil, false
+		}
+		rv = rv.Elem()
+	}
+	if rv.Kind() != reflect.Struct {
+		return nil, false
+	}
+	rt := rv.Type()
+	camel := utility.Camelize(field, "_")
+	for i := range rt.NumField() {
+		f := rt.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		if tag := f.Tag.Get("orm"); tag != "" {
+			name, _, _ := strings.Cut(tag, ",")
+			if name == field {
+				return rv.Field(i).Interface(), true
+			}
+		}
+		if tag := f.Tag.Get("json"); tag != "" {
+			name, _, _ := strings.Cut(tag, ",")
+			if name == field {
+				return rv.Field(i).Interface(), true
+			}
+		}
+		if strings.EqualFold(f.Name, field) || strings.EqualFold(f.Name, camel) {
+			return rv.Field(i).Interface(), true
+		}
+	}
+	return nil, false
+}
+
+func tokenVersionsEqual(a, b any) bool {
+	na, oka := normalizeTokenVersion(a)
+	nb, okb := normalizeTokenVersion(b)
+	return oka && okb && na == nb
+}
+
+func normalizeTokenVersion(v any) (string, bool) {
+	if v == nil {
+		return "", false
+	}
+	switch x := v.(type) {
+	case int:
+		return strconv.Itoa(x), true
+	case int8:
+		return strconv.FormatInt(int64(x), 10), true
+	case int16:
+		return strconv.FormatInt(int64(x), 10), true
+	case int32:
+		return strconv.FormatInt(int64(x), 10), true
+	case int64:
+		return strconv.FormatInt(x, 10), true
+	case uint:
+		return strconv.FormatUint(uint64(x), 10), true
+	case uint8:
+		return strconv.FormatUint(uint64(x), 10), true
+	case uint16:
+		return strconv.FormatUint(uint64(x), 10), true
+	case uint32:
+		return strconv.FormatUint(uint64(x), 10), true
+	case uint64:
+		return strconv.FormatUint(x, 10), true
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x {
+			return "", false
+		}
+		return strconv.FormatInt(int64(x), 10), true
+	case json.Number:
+		s := strings.TrimSpace(x.String())
+		return s, s != ""
+	case string:
+		s := strings.TrimSpace(x)
+		return s, s != ""
+	default:
+		return "", false
+	}
 }
 
 func (j *JwtAuthenticator) decodeToken(tokenStr string) (map[string]any, error) {

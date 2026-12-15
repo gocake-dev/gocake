@@ -1,9 +1,22 @@
 {{assign "title" .title_for_layout -}}
 <div class="{{.pluralVar}} index">
+{{- $hasExtraIndexActions := or .scaffoldCSVURL (hasSlot "scaffold.index.actions") (and .scaffoldSlotScope (hasSlot (printf "%s.index.actions" .scaffoldSlotScope))) (and .scaffoldTableSlotScope (ne .scaffoldTableSlotScope .scaffoldSlotScope) (hasSlot (printf "%s.index.actions" .scaffoldTableSlotScope)))}}
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
 	<h1 class="mb-0">{{.pluralHumanName}}</h1>
+{{- if $hasExtraIndexActions}}
+	<div class="d-flex flex-wrap align-items-center gap-2">
+{{- end}}
 {{- if .scaffoldAddURL}}
 	<a class="btn btn-primary" href="{{.scaffoldAddURL}}">New {{.singularHumanName}}</a>
+{{- end}}
+{{- if .scaffoldCSVURL}}
+	<a class="btn btn-outline-secondary" href="{{.scaffoldCSVURL}}">Export CSV</a>
+{{- end}}
+{{- slot "scaffold.index.actions" .}}
+{{- if .scaffoldSlotScope}}{{slot (printf "%s.index.actions" .scaffoldSlotScope) .}}{{end}}
+{{- if and .scaffoldTableSlotScope (ne .scaffoldTableSlotScope .scaffoldSlotScope)}}{{slot (printf "%s.index.actions" .scaffoldTableSlotScope) .}}{{end}}
+{{- if $hasExtraIndexActions}}
+	</div>
 {{- end}}
 </div>
 {{- if .scaffoldFilters}}

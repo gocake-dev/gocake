@@ -81,3 +81,22 @@ func NewDefaultUnauthorizedMiddleware(resolver authorization.Resolver) *authoriz
 	)
 }
 ```
+
+## Declarative RBAC permission catalogue and scaffold helpers
+
+Complement resource policies with a declarative permission catalogue when
+managing multi-role applications and plugins:
+
+- **`PermissionDef` & `PermissionRegistry`**: Register dotted permission keys
+  (`Key`, `Group`, `Label`, `Scopes`), or collect them from plugins
+  implementing `authorization.PermissionsPlugin` via
+  `authorization.PluginPermissions(plugins, reg)` (gated by `core.HookPermissions`).
+- **`RolePermissionPolicy`**: Map roles to permission grants with `"all"` or
+  `"own"` scopes (including `<group>.*` and `"*"` wildcards), and optionally
+  attach `authorization.WithScopeResolver(...)` (evaluated via `ResolveScope` /
+  `CheckContext`) to load runtime-editable custom roles from a database or cache
+  while keeping static built-in roles as a fallback.
+- **`RequirePermission` & `ScopePermission`**: Plug directly into
+  `scaffold.Scaffold[E].Authorize` and `scaffold.Scaffold[E].ScopeQuery` to
+  enforce role checks and `all` vs `own` record scoping by `ownerField` in two
+  declarative lines.

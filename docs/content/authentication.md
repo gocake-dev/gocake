@@ -161,11 +161,20 @@ migration / `gocake_auth_tokens` table across SQLite, PostgreSQL, and
 MySQL/MariaDB), login timing equalization in `PasswordIdentifier`, and
 turnkey `FlowService` workflows for email verification and password reset:
 
-- **Hashed single-use & API tokens (`TokenStore`)**: Generates 32-byte CSPRNG
-  raw tokens, persists only their 64-character SHA-256 hex digest (`token_hash`),
-  atomically consumes single-use tokens (`Consume`), verifies long-lived
-  `api_token` tokens (`Verify`), revokes tokens per user (`RevokeForUser`), and
-  registers `"gocake.auth.prune_tokens"` via `RegisterTokenCleanupJob`.
+- **Hashed single-use, refresh & API tokens (`TokenStore`)**: Generates 32-byte
+  CSPRNG raw tokens, persists only their 64-character SHA-256 hex digest
+  (`token_hash`), atomically consumes single-use tokens (`Consume`), verifies
+  long-lived `api_token` tokens (`Verify`), rotates refresh tokens
+  (`TokenPurposeRefresh` via `Rotate`, atomically claiming the old token and
+  issuing a successor in the same `family_id`, or revoking the entire family
+  with `ErrRefreshTokenReused` on replay), revokes per user (`RevokeForUser`)
+  or per family (`RevokeFamily`), and registers `"gocake.auth.prune_tokens"`
+  via `RegisterTokenCleanupJob`.
+- **JWT `token_version` revocation**: Set `TokenVersionClaim` (e.g. `"ver"`)
+  and `TokenVersionField` (e.g. `"token_version"`) on `JwtAuthenticatorConfig`
+  with `UseIdentifier: true` to reject any JWT whose version claim no longer
+  matches the loaded user entity (instant revocation on logout, password
+  change, or deactivation).
 - **Login timing equalization**: `PasswordIdentifier` checks missing users and
   empty password hashes against a precomputed dummy hash using the configured
   `PasswordHasher` so invalid-username logins do not short-circuit.

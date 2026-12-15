@@ -154,6 +154,29 @@ type Scaffold[E any] struct {
 	// filter bar on the index page and applied as validated WHERE clauses on
 	// both HTML and JSON index requests.
 	Filters []Filter
+	// CustomFields optionally declares custom field definitions managed in
+	// CustomFieldsColumn (default "custom_fields"). When empty, Scaffold
+	// automatically discovers definitions from any *orm.CustomFieldsBehavior
+	// attached to the table.
+	CustomFields []orm.CustomFieldDef
+	// CustomFieldsFunc optionally resolves custom field definitions per
+	// request (for example, per-tenant definitions).
+	CustomFieldsFunc func(ctx context.Context, ctrl controller.Controller) ([]orm.CustomFieldDef, error)
+	// CustomFieldsColumn overrides the JSON column name when CustomFields or
+	// CustomFieldsFunc is used without an orm.CustomFieldsBehavior (default
+	// "custom_fields").
+	CustomFieldsColumn string
+	// ExportCSV enables opt-in RFC 4180 CSV export on GET /<controller>?format=csv
+	// (or Accept: text/csv), honoring Authorize("index"), ScopeQuery, Filters,
+	// deterministic ordering, IndexFields, and FieldFormatters.
+	ExportCSV bool
+	// ExportCSVMaxRows caps the number of rows exported in a single CSV
+	// response (defaults to DefaultExportCSVMaxRows = 10000).
+	ExportCSVMaxRows int
+	// ExportCSVAllowFormulas disables leading formula-character neutralization
+	// ('=', '+', '-', '@', '\t', '\r') when true. By default (false), formula
+	// triggers are prefixed with a single quote.
+	ExportCSVAllowFormulas bool
 	// JSON forces JSON REST API responses for all requests regardless of the
 	// Accept header or route extension. When false, Scaffold still serves JSON
 	// automatically when the request prefers application/json or uses the .json
@@ -569,16 +592,19 @@ type request struct {
 	// fields are the columns the pages show, those named by the
 	// scaffoldFields variable after BeforeScaffold, in its order, without
 	// the entity's hidden fields.
-	fields     []schema.Column
-	fieldNames []string
-	hidden     []string
-	baseURL    string
-	self       linker
-	modelKey   string
-	modelName  string
-	assocs     []association
-	json       bool
-	assocOpts  map[string][]view.Option
+	fields         []schema.Column
+	fieldNames     []string
+	hidden         []string
+	baseURL        string
+	self           linker
+	modelKey       string
+	modelName      string
+	assocs         []association
+	json           bool
+	assocOpts      map[string][]view.Option
+	customCol      string
+	customDefs     []orm.CustomFieldDef
+	customBehavior *orm.CustomFieldsBehavior
 }
 
 // ScaffoldAction serves action for the controller c with the passed
@@ -618,6 +644,9 @@ func (s *Scaffold[E]) ScaffoldAction(ctx context.Context, ctrl controller.Contro
 		return true, err
 	}
 	r.ctrl = ctrl
+	if r.customCol, r.customDefs, r.customBehavior, err = s.resolveCustomFields(ctx, r); err != nil {
+		return true, err
+	}
 	allowed := true
 	if h, ok := ctrl.(BeforeScaffolder); ok {
 		if allowed, err = h.BeforeScaffold(ctx, action); err != nil {
@@ -759,20 +788,22 @@ func (s *Scaffold[E]) newRequest(ctx context.Context, c *controller.BaseControll
 	pluralHuman := utility.Humanize(utility.Underscore(c.Name()), "_")
 	pageTitle := scaffoldPageTitle(requested, action, singularHuman, pluralTitle)
 	for name, value := range map[string]any{
-		"modelClass":         modelClass,
-		"primaryKey":         s.primaryKey,
-		"displayField":       displayField,
-		"associations":       byType,
-		"scaffoldAssociated": associatedLinks(c, r.assocs),
-		"singularVar":        utility.Variable(modelClass),
-		"pluralVar":          utility.Variable(c.Name()),
-		"singularHumanName":  singularHuman,
-		"pluralHumanName":    pluralHuman,
-		"scaffoldFields":     fields,
-		"title_for_layout":   pageTitle,
-		"scaffoldURL":        r.baseURL,
-		"scaffoldAddURL":     r.self.url("add"),
-		"scaffoldAction":     action,
+		"modelClass":             modelClass,
+		"primaryKey":             s.primaryKey,
+		"displayField":           displayField,
+		"associations":           byType,
+		"scaffoldAssociated":     associatedLinks(c, r.assocs),
+		"singularVar":            utility.Variable(modelClass),
+		"pluralVar":              utility.Variable(c.Name()),
+		"singularHumanName":      singularHuman,
+		"pluralHumanName":        pluralHuman,
+		"scaffoldFields":         fields,
+		"title_for_layout":       pageTitle,
+		"scaffoldURL":            r.baseURL,
+		"scaffoldAddURL":         r.self.url("add"),
+		"scaffoldAction":         action,
+		"scaffoldSlotScope":      utility.Underscore(c.Name()),
+		"scaffoldTableSlotScope": s.table.TableName(),
 	} {
 		c.Set(name, value)
 	}
@@ -782,7 +813,8 @@ func (s *Scaffold[E]) newRequest(ctx context.Context, c *controller.BaseControll
 // defaultFields returns the column names offered for action before
 // BeforeScaffold runs: action-specific fields when configured (AddFields /
 // EditFields fall back to FormFields), otherwise all visible columns minus
-// ExcludeFields (plus belongsToMany properties on add/edit).
+// ExcludeFields (and any SoftDeleteBehavior column, plus belongsToMany
+// properties on add/edit).
 func (s *Scaffold[E]) defaultFields(action string, columns []schema.Column, hidden []string, assocs []association) []string {
 	var chosen []string
 	switch action {
@@ -812,8 +844,12 @@ func (s *Scaffold[E]) defaultFields(action string, columns []schema.Column, hidd
 		}
 		return out
 	}
+	sdField := s.softDeleteField()
 	var fields []string
 	for _, col := range visible(columns, hidden) {
+		if sdField != "" && col.Name == sdField {
+			continue
+		}
 		if !slices.Contains(s.ExcludeFields, col.Name) {
 			fields = append(fields, col.Name)
 		}
@@ -826,6 +862,22 @@ func (s *Scaffold[E]) defaultFields(action string, columns []schema.Column, hidd
 		}
 	}
 	return fields
+}
+
+func (s *Scaffold[E]) softDeleteField() string {
+	if s == nil || s.table == nil {
+		return ""
+	}
+	for _, name := range s.table.Behaviors().Loaded() {
+		b, ok := s.table.Behaviors().Get(name)
+		if !ok {
+			continue
+		}
+		if sdb, ok := b.(*orm.SoftDeleteBehavior); ok {
+			return sdb.FieldName()
+		}
+	}
+	return ""
 }
 
 // scaffoldPageTitle builds a clean page title for a scaffold action:
@@ -957,6 +1009,9 @@ func (s *Scaffold[E]) index(ctx context.Context, r *request) error {
 	if err != nil {
 		return err
 	}
+	if s.wantsCSV(r.c.Request()) {
+		return s.exportCSV(ctx, r, q)
+	}
 	result, err := controller.Paginate(ctx, r.c, q, r.sortableSettings(s.Paginate, s.table.Alias()))
 	if err != nil {
 		return err
@@ -986,6 +1041,9 @@ func (s *Scaffold[E]) index(ctx context.Context, r *request) error {
 	}
 	r.c.Set(utility.Variable(r.c.Name()), result)
 	r.c.Set("scaffoldRecords", records)
+	if s.ExportCSV {
+		r.c.Set("scaffoldCSVURL", csvExportURL(r.baseURL, r.c.Request().Query()))
+	}
 	if len(filters) > 0 {
 		r.c.Set("scaffoldFilters", filters)
 		r.c.Set("scaffoldHasActiveFilters", hasActiveFilters)
@@ -1166,13 +1224,18 @@ func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
 		if entity, err = s.table.NewEntity(ctx, data, s.marshalOptions(r, beforeKeys, data)...); err != nil {
 			return err
 		}
+		manualCFErrs, err := s.validateCustomFieldsIfManual(ctx, r, entity, true)
+		if err != nil {
+			return err
+		}
 		applyValidationErrors(entity, scopeErrs)
+		applyValidationErrors(entity, manualCFErrs)
 		if s.Authorize != nil {
 			if err := s.Authorize(ctx, r.ctrl, "add", entity); err != nil {
 				return err
 			}
 		}
-		if done, err := s.save(ctx, r, entity, "saved", scopeErrs); done || err != nil {
+		if done, err := s.save(ctx, r, entity, "saved", mergeValidationErrors(scopeErrs, manualCFErrs)); done || err != nil {
 			return err
 		}
 	} else {
@@ -1245,6 +1308,11 @@ func (s *Scaffold[E]) marshalOptions(r *request, beforeKeys, data map[string]any
 					}
 				}
 			}
+		}
+	}
+	if len(r.customDefs) > 0 && r.customCol != "" {
+		if _, hasCF := data[r.customCol]; hasCF {
+			access[r.customCol] = true
 		}
 	}
 	if len(access) == 0 {
@@ -1337,8 +1405,13 @@ func (s *Scaffold[E]) edit(ctx context.Context, r *request) error {
 		if err := s.table.PatchEntity(ctx, entity, data, s.marshalOptions(r, beforeKeys, data)...); err != nil {
 			return err
 		}
+		manualCFErrs, err := s.validateCustomFieldsIfManual(ctx, r, entity, false)
+		if err != nil {
+			return err
+		}
 		applyValidationErrors(entity, scopeErrs)
-		if done, err := s.save(ctx, r, entity, "updated", scopeErrs); done || err != nil {
+		applyValidationErrors(entity, manualCFErrs)
+		if done, err := s.save(ctx, r, entity, "updated", mergeValidationErrors(scopeErrs, manualCFErrs)); done || err != nil {
 			return err
 		}
 	} else if r.json {
@@ -1383,6 +1456,11 @@ func (s *Scaffold[E]) formData(r *request) map[string]any {
 			v = map[string]any{"_ids": v}
 		}
 		data[property] = v
+	}
+	if len(r.customDefs) > 0 && r.customCol != "" {
+		if rawCF, ok := body[r.customCol]; ok {
+			data[r.customCol] = rawCF
+		}
 	}
 	return data
 }
@@ -1495,6 +1573,9 @@ func (s *Scaffold[E]) form(ctx context.Context, r *request, entity *E) error {
 		return err
 	}
 	r.c.Set("scaffoldInputs", s.inputs(r, entity))
+	if len(r.customDefs) > 0 {
+		r.c.Set("scaffoldCustomInputs", s.customInputs(r, entity))
+	}
 	r.c.Set("scaffoldEntity", entity)
 	return s.render(ctx, r, "form")
 }
@@ -1511,8 +1592,16 @@ func (s *Scaffold[E]) inputs(r *request, entity *E) []Input {
 	}
 	formatScale := entity != nil && r.c != nil && r.c.Request() != nil && r.c.Request().Method() == "GET"
 	var inputs []Input
+	sdField := s.softDeleteField()
+	explicitFormFields := len(s.FormFields) > 0 || (r.action == "add" && len(s.AddFields) > 0) || (r.action == "edit" && len(s.EditFields) > 0)
 	for _, col := range r.fields {
 		if col.Name == s.primaryKey || slices.Contains(formExcluded, col.Name) {
+			continue
+		}
+		if sdField != "" && !explicitFormFields && col.Name == sdField {
+			continue
+		}
+		if len(r.customDefs) > 0 && col.Name == r.customCol {
 			continue
 		}
 		required := col.Null != nil && !*col.Null && col.Type != schema.TypeBoolean
@@ -1699,6 +1788,9 @@ func (s *Scaffold[E]) setEntity(r *request, entity *E) error {
 	rec, err := s.record(r, entity)
 	if err != nil {
 		return err
+	}
+	if r.action == "view" && len(r.customDefs) > 0 {
+		expandCustomFieldsOnView(&rec, r.customCol, r.customDefs, entity)
 	}
 	r.c.Set(utility.Variable(utility.Singularize(s.table.Alias())), entity)
 	r.c.Set("scaffoldRecord", rec)

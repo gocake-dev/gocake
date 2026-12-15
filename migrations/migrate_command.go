@@ -63,6 +63,7 @@ func (c *MigrateCommand) BuildOptionParser(p *console.OptionParser) *console.Opt
 		"<info>migrations migrate --connection secondary --target 003</info>",
 	).AddOptions(
 		console.OptionConfig{Name: "plugin", Short: "p", Help: "The plugin to run migrations for"},
+		console.OptionConfig{Name: "all", Short: "a", Boolean: true, Help: "Run application migrations and all registered plugin migrations"},
 		console.OptionConfig{Name: "connection", Short: "c", Default: "default", Help: "The datasource connection to use."},
 		console.OptionConfig{Name: "source", Short: "s", Default: DefaultMigrationFolder, Help: "The folder where your migrations are"},
 		console.OptionConfig{Name: "target", Short: "t", Help: "The version to migrate to."},
@@ -133,7 +134,11 @@ func (c *MigrateCommand) migrate(ctx context.Context, args *console.Arguments, i
 		return err
 	}
 	plugin, _ := args.Option("plugin")
+	runAll, _ := args.BooleanOption("all")
 	folder, _ := args.Option("source")
+	if runAll && plugin != "" {
+		return fmt.Errorf("%w: cannot use both `--all` and `--plugin`", ErrInvalidArgument)
+	}
 	dryRun, err := args.BooleanOption("dry-run")
 	if err != nil {
 		return err
@@ -175,33 +180,55 @@ func (c *MigrateCommand) migrate(ctx context.Context, args *console.Arguments, i
 		}
 	}
 
-	src, err := resolveSource(c.source, plugin, folder)
-	if err != nil {
-		return err
+	runOne := func(plugName string) error {
+		src, err := resolveSource(c.source, plugName, folder)
+		if err != nil {
+			return err
+		}
+		opts := Options{
+			"plugin":     plugName,
+			"source":     folder,
+			"connection": name,
+			"dry-run":    dryRun,
+		}
+		if c.baseDir != "" {
+			opts["base_dir"] = c.baseDir
+		}
+		manager, err := NewManagerFactory(opts).CreateManager(ctx, io, src, nil)
+		if err != nil {
+			return err
+		}
+		if plugName != "" {
+			io.Info("Migrating plugin " + plugName)
+		}
+		if dryRun {
+			io.Info("DRY-RUN mode enabled")
+		}
+		io.Verbose("<info>using connection</info> " + name)
+		io.Verbose("<info>ordering by</info> creation time")
+		if fake {
+			io.Out("<warning>warning</warning> performing fake migrations")
+		}
+		if date != "" {
+			return manager.MigrateToDate(ctx, until, fake)
+		}
+		return manager.Migrate(ctx, MigrateOptions{Target: target, Fake: fake, Count: count})
 	}
-	opts := Options{
-		"plugin":     plugin,
-		"source":     folder,
-		"connection": name,
-		"dry-run":    dryRun,
+
+	if runAll {
+		if c.source != nil && len(c.source.Migrations()) > 0 {
+			if err := runOne(""); err != nil {
+				return err
+			}
+		}
+		if c.source != nil {
+			for _, p := range c.source.Plugins() {
+				if err := runOne(p); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}
-	if c.baseDir != "" {
-		opts["base_dir"] = c.baseDir
-	}
-	manager, err := NewManagerFactory(opts).CreateManager(ctx, io, src, nil)
-	if err != nil {
-		return err
-	}
-	if dryRun {
-		io.Info("DRY-RUN mode enabled")
-	}
-	io.Verbose("<info>using connection</info> " + name)
-	io.Verbose("<info>ordering by</info> creation time")
-	if fake {
-		io.Out("<warning>warning</warning> performing fake migrations")
-	}
-	if date != "" {
-		return manager.MigrateToDate(ctx, until, fake)
-	}
-	return manager.Migrate(ctx, MigrateOptions{Target: target, Fake: fake, Count: count})
+	return runOne(plugin)
 }

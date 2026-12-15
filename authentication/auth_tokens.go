@@ -35,6 +35,7 @@ const (
 	TokenPurposeEmailVerify   = "email_verify"
 	TokenPurposePasswordReset = "password_reset"
 	TokenPurposeAPIToken      = "api_token"
+	TokenPurposeRefresh       = "refresh_token"
 
 	tokenRawBytes   = 32
 	tokenTimeLayout = "2006-01-02 15:04:05.000000"
@@ -44,6 +45,10 @@ var (
 	// ErrInvalidOrExpiredToken is returned when a token is missing, unknown,
 	// mismatched for the requested purpose, expired, or already consumed/revoked.
 	ErrInvalidOrExpiredToken = errors.New("authentication: token is invalid, expired, or already used")
+
+	// ErrRefreshTokenReused is returned by TokenStore.Rotate when an already
+	// consumed refresh token is replayed, after revoking the entire token family.
+	ErrRefreshTokenReused = errors.New("authentication: refresh token reuse detected; token family revoked")
 
 	// ErrNilConnection is returned when TokenStore is called without a database
 	// connection.
@@ -152,26 +157,33 @@ func buildAuthTokensTable(
 		AddColumn("user_id", migrations.TypeString, migrations.Options{"limit": 255, "null": false}).
 		AddColumn("purpose", migrations.TypeString, migrations.Options{"limit": 64, "null": false}).
 		AddColumn("token_hash", migrations.TypeString, migrations.Options{"limit": 64, "null": false}).
+		AddColumn("family_id", migrations.TypeString, migrations.Options{"limit": 64, "null": true}).
 		AddColumn("expires_at", migrations.TypeDatetime, migrations.Options{"limit": 6, "null": false}).
 		AddColumn("used_at", migrations.TypeDatetime, migrations.Options{"limit": 6, "null": true}).
+		AddColumn("consumed_at", migrations.TypeDatetime, migrations.Options{"limit": 6, "null": true}).
+		AddColumn("revoked_at", migrations.TypeDatetime, migrations.Options{"limit": 6, "null": true}).
 		AddColumn("metadata", migrations.TypeText, migrations.Options{"null": true}).
 		AddColumn("created", migrations.TypeDatetime, migrations.Options{"limit": 6, "null": false, "default": "CURRENT_TIMESTAMP"}).
 		AddIndex([]string{"token_hash"}, migrations.Options{"name": "idx_" + tableName + "_token_hash", "unique": true}).
 		AddIndex([]string{"user_id", "purpose"}, migrations.Options{"name": "idx_" + tableName + "_user_purpose"}).
+		AddIndex([]string{"family_id"}, migrations.Options{"name": "idx_" + tableName + "_family_id"}).
 		AddIndex([]string{"expires_at"}, migrations.Options{"name": "idx_" + tableName + "_expires_at"})
 }
 
 // AuthToken represents a stored hashed token record in gocake_auth_tokens.
 // The plaintext raw token is never persisted or attached to AuthToken.
 type AuthToken struct {
-	ID        int64
-	UserID    string
-	Purpose   string
-	TokenHash string `json:"-"`
-	ExpiresAt time.Time
-	UsedAt    *time.Time
-	Metadata  map[string]any
-	Created   time.Time
+	ID         int64
+	UserID     string
+	Purpose    string
+	TokenHash  string `json:"-"`
+	FamilyID   string
+	ExpiresAt  time.Time
+	UsedAt     *time.Time
+	ConsumedAt *time.Time
+	RevokedAt  *time.Time
+	Metadata   map[string]any
+	Created    time.Time
 }
 
 // TokenStore issues, consumes, verifies, revokes, and prunes SHA-256 hashed
@@ -260,6 +272,21 @@ func (s *TokenStore) Issue(ctx context.Context, userID, purpose string, ttl time
 	rawToken := base64.RawURLEncoding.EncodeToString(rawBytes)
 	tokenHash := HashToken(rawToken)
 
+	familyID := ""
+	var familyVal any
+	if purpose == TokenPurposeRefresh {
+		if fid, ok := metadata["family_id"].(string); ok && fid != "" {
+			familyID = fid
+		} else {
+			fb := make([]byte, 16)
+			if _, err := rand.Read(fb); err != nil {
+				return "", nil, fmt.Errorf("authentication: generate refresh family id: %w", err)
+			}
+			familyID = hex.EncodeToString(fb)
+		}
+		familyVal = familyID
+	}
+
 	now := s.now().UTC().Truncate(time.Microsecond)
 	expiresAt := now.Add(ttl)
 	nowText := formatTokenTime(now)
@@ -267,16 +294,17 @@ func (s *TokenStore) Issue(ctx context.Context, userID, purpose string, ttl time
 
 	qi := s.conn.QuoteIdentifier
 	insertSQL := fmt.Sprintf(
-		"INSERT INTO %s (%s, %s, %s, %s, %s, %s, %s) VALUES (?, ?, ?, ?, NULL, ?, ?)",
+		"INSERT INTO %s (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)",
 		qi(s.table),
-		qi("user_id"), qi("purpose"), qi("token_hash"),
-		qi("expires_at"), qi("used_at"), qi("metadata"), qi("created"),
+		qi("user_id"), qi("purpose"), qi("token_hash"), qi("family_id"),
+		qi("expires_at"), qi("used_at"), qi("consumed_at"), qi("revoked_at"),
+		qi("metadata"), qi("created"),
 	)
 
 	var id int64
 	if err := retrySQLiteBusy(ctx, s.conn, func() error {
 		if s.conn.Driver().InsertIDReturning() {
-			rows, qErr := s.conn.Query(ctx, insertSQL+" RETURNING "+qi("id"), userID, purpose, tokenHash, expiresText, metaVal, nowText)
+			rows, qErr := s.conn.Query(ctx, insertSQL+" RETURNING "+qi("id"), userID, purpose, tokenHash, familyVal, expiresText, metaVal, nowText)
 			if qErr != nil {
 				return qErr
 			}
@@ -292,7 +320,7 @@ func (s *TokenStore) Issue(ctx context.Context, userID, purpose string, ttl time
 			}
 			return rows.Err()
 		}
-		res, eErr := s.conn.Execute(ctx, insertSQL, userID, purpose, tokenHash, expiresText, metaVal, nowText)
+		res, eErr := s.conn.Execute(ctx, insertSQL, userID, purpose, tokenHash, familyVal, expiresText, metaVal, nowText)
 		if eErr != nil {
 			return eErr
 		}
@@ -308,10 +336,259 @@ func (s *TokenStore) Issue(ctx context.Context, userID, purpose string, ttl time
 		UserID:    userID,
 		Purpose:   purpose,
 		TokenHash: tokenHash,
+		FamilyID:  familyID,
 		ExpiresAt: expiresAt,
 		Metadata:  metaCopy,
 		Created:   now,
 	}, nil
+}
+
+// Rotate atomically consumes a refresh token (purpose TokenPurposeRefresh)
+// and issues a successor refresh token in the same family_id inside a single
+// database transaction.
+//
+// If rawToken was already consumed (replay detected), Rotate revokes the
+// entire token family and returns ErrRefreshTokenReused. Unknown, expired, or
+// previously revoked tokens return ErrInvalidOrExpiredToken.
+func (s *TokenStore) Rotate(ctx context.Context, rawToken string, ttl time.Duration) (string, *AuthToken, error) {
+	if s == nil || s.conn == nil {
+		return "", nil, ErrNilConnection
+	}
+	if rawToken == "" {
+		return "", nil, ErrInvalidOrExpiredToken
+	}
+	if ttl <= 0 {
+		return "", nil, errors.New("authentication: token ttl must be positive")
+	}
+
+	tokenHash := HashToken(rawToken)
+	now := s.now().UTC().Truncate(time.Microsecond)
+	expiresAt := now.Add(ttl)
+	nowText := formatTokenTime(now)
+	expiresText := formatTokenTime(expiresAt)
+	qi := s.conn.QuoteIdentifier
+
+	claimSQL := fmt.Sprintf(
+		"UPDATE %s SET %s = ?, %s = ? WHERE %s = ? AND %s = ? AND %s IS NULL AND %s IS NULL AND %s IS NULL AND %s > ?",
+		qi(s.table),
+		qi("consumed_at"), qi("used_at"),
+		qi("token_hash"), qi("purpose"),
+		qi("consumed_at"), qi("used_at"), qi("revoked_at"),
+		qi("expires_at"),
+	)
+	selectSQL := fmt.Sprintf(
+		"SELECT %s FROM %s WHERE %s = ? AND %s = ?",
+		tokenSelectColumns(s.conn), qi(s.table), qi("token_hash"), qi("purpose"),
+	)
+	if drv := s.conn.Driver().Name(); drv == "Mysql" || drv == "Postgres" {
+		// Use a locking current read so concurrent Rotate callers under
+		// REPEATABLE READ (MySQL) observe the freshly committed consumed_at
+		// timestamp instead of a stale MVCC snapshot.
+		selectSQL += " FOR UPDATE"
+	}
+	revokeFamilySQL := fmt.Sprintf(
+		"UPDATE %s SET %s = ?, %s = COALESCE(%s, ?) WHERE %s = ? AND %s IS NULL",
+		qi(s.table),
+		qi("revoked_at"), qi("used_at"), qi("used_at"),
+		qi("family_id"), qi("revoked_at"),
+	)
+	insertSQL := fmt.Sprintf(
+		"INSERT INTO %s (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)",
+		qi(s.table),
+		qi("user_id"), qi("purpose"), qi("token_hash"), qi("family_id"),
+		qi("expires_at"), qi("used_at"), qi("consumed_at"), qi("revoked_at"),
+		qi("metadata"), qi("created"),
+	)
+
+	var (
+		newRaw   string
+		newTok   *AuthToken
+		reused   bool
+		notFound bool
+	)
+
+	err := retryTx(ctx, s.conn, func() error {
+		newRaw = ""
+		newTok = nil
+		reused = false
+		notFound = false
+
+		run := func(txCtx context.Context) error {
+			res, eErr := s.conn.Execute(txCtx, claimSQL, nowText, nowText, tokenHash, TokenPurposeRefresh, nowText)
+			if eErr != nil {
+				return eErr
+			}
+			n, aErr := res.RowsAffected()
+			if aErr != nil {
+				return aErr
+			}
+			if n == 0 {
+				// Inspect why the claim failed: replay of an already-consumed token revokes the entire family.
+				rows, qErr := s.conn.Query(txCtx, selectSQL, tokenHash, TokenPurposeRefresh)
+				if qErr != nil {
+					return qErr
+				}
+				defer func() { _ = rows.Close() }()
+				if !rows.Next() {
+					if rErr := rows.Err(); rErr != nil {
+						return rErr
+					}
+					notFound = true
+					return nil
+				}
+				existing, sErr := scanAuthToken(rows)
+				if sErr != nil {
+					return sErr
+				}
+				if rErr := rows.Err(); rErr != nil {
+					return rErr
+				}
+				_ = rows.Close()
+
+				if existing.ConsumedAt != nil {
+					if existing.FamilyID != "" {
+						if _, revErr := s.conn.Execute(txCtx, revokeFamilySQL, nowText, nowText, existing.FamilyID); revErr != nil {
+							return revErr
+						}
+					}
+					reused = true
+					return nil
+				}
+				notFound = true
+				return nil
+			}
+
+			// Claim succeeded: load the claimed token to preserve user_id, family_id, and metadata.
+			rows, qErr := s.conn.Query(txCtx, selectSQL, tokenHash, TokenPurposeRefresh)
+			if qErr != nil {
+				return qErr
+			}
+			defer func() { _ = rows.Close() }()
+			if !rows.Next() {
+				if rErr := rows.Err(); rErr != nil {
+					return rErr
+				}
+				notFound = true
+				return nil
+			}
+			claimed, sErr := scanAuthToken(rows)
+			if sErr != nil {
+				return sErr
+			}
+			if rErr := rows.Err(); rErr != nil {
+				return rErr
+			}
+			_ = rows.Close()
+
+			familyID := claimed.FamilyID
+			if familyID == "" {
+				fb := make([]byte, 16)
+				if _, rErr := rand.Read(fb); rErr != nil {
+					return fmt.Errorf("authentication: generate refresh family id: %w", rErr)
+				}
+				familyID = hex.EncodeToString(fb)
+			}
+
+			var metaVal any
+			var metaCopy map[string]any
+			if len(claimed.Metadata) > 0 {
+				rawMeta, mErr := json.Marshal(claimed.Metadata)
+				if mErr != nil {
+					return mErr
+				}
+				metaVal = string(rawMeta)
+				metaCopy = maps.Clone(claimed.Metadata)
+			}
+
+			rawBytes := make([]byte, tokenRawBytes)
+			if _, rErr := rand.Read(rawBytes); rErr != nil {
+				return fmt.Errorf("authentication: generate random token: %w", rErr)
+			}
+			candidateRaw := base64.RawURLEncoding.EncodeToString(rawBytes)
+			candidateHash := HashToken(candidateRaw)
+
+			var newID int64
+			if s.conn.Driver().InsertIDReturning() {
+				insRows, insErr := s.conn.Query(txCtx, insertSQL+" RETURNING "+qi("id"),
+					claimed.UserID, TokenPurposeRefresh, candidateHash, familyID, expiresText, metaVal, nowText)
+				if insErr != nil {
+					return insErr
+				}
+				defer func() { _ = insRows.Close() }()
+				if !insRows.Next() {
+					if rErr := insRows.Err(); rErr != nil {
+						return rErr
+					}
+					return database.ErrNoRowInserted
+				}
+				if scErr := insRows.Scan(&newID); scErr != nil {
+					return scErr
+				}
+				if rErr := insRows.Err(); rErr != nil {
+					return rErr
+				}
+			} else {
+				insRes, insErr := s.conn.Execute(txCtx, insertSQL,
+					claimed.UserID, TokenPurposeRefresh, candidateHash, familyID, expiresText, metaVal, nowText)
+				if insErr != nil {
+					return insErr
+				}
+				var lErr error
+				newID, lErr = insRes.LastInsertId()
+				if lErr != nil {
+					return lErr
+				}
+			}
+
+			newRaw = candidateRaw
+			newTok = &AuthToken{
+				ID:        newID,
+				UserID:    claimed.UserID,
+				Purpose:   TokenPurposeRefresh,
+				TokenHash: candidateHash,
+				FamilyID:  familyID,
+				ExpiresAt: expiresAt,
+				Metadata:  metaCopy,
+				Created:   now,
+			}
+			return nil
+		}
+
+		if s.conn.InTransaction(ctx) {
+			return run(ctx)
+		}
+		return s.conn.Transactional(ctx, run)
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if reused {
+		return "", nil, ErrRefreshTokenReused
+	}
+	if notFound || newTok == nil {
+		return "", nil, ErrInvalidOrExpiredToken
+	}
+	return newRaw, newTok, nil
+}
+
+// RevokeFamily revokes all active tokens belonging to familyID.
+func (s *TokenStore) RevokeFamily(ctx context.Context, familyID string) error {
+	if s == nil || s.conn == nil {
+		return ErrNilConnection
+	}
+	if familyID == "" {
+		return errors.New("authentication: familyID must not be empty")
+	}
+	nowText := formatTokenTime(s.now().UTC().Truncate(time.Microsecond))
+	qi := s.conn.QuoteIdentifier
+	query := fmt.Sprintf(
+		"UPDATE %s SET %s = ?, %s = COALESCE(%s, ?) WHERE %s = ? AND %s IS NULL",
+		qi(s.table), qi("revoked_at"), qi("used_at"), qi("used_at"), qi("family_id"), qi("revoked_at"),
+	)
+	return retrySQLiteBusy(ctx, s.conn, func() error {
+		_, err := s.conn.Execute(ctx, query, nowText, nowText, familyID)
+		return err
+	})
 }
 
 // Consume atomically validates and marks a single-use token as used, returning
@@ -332,15 +609,15 @@ func (s *TokenStore) Consume(ctx context.Context, purpose, rawToken string) (*Au
 	qi := s.conn.QuoteIdentifier
 
 	updateSQL := fmt.Sprintf(
-		"UPDATE %s SET %s = ? WHERE %s = ? AND %s = ? AND %s IS NULL AND %s > ?",
+		"UPDATE %s SET %s = ?, %s = ? WHERE %s = ? AND %s = ? AND %s IS NULL AND %s IS NULL AND %s > ?",
 		qi(s.table),
-		qi("used_at"),
-		qi("token_hash"), qi("purpose"), qi("used_at"), qi("expires_at"),
+		qi("used_at"), qi("consumed_at"),
+		qi("token_hash"), qi("purpose"), qi("used_at"), qi("revoked_at"), qi("expires_at"),
 	)
 
 	if s.conn.Driver().Name() == "Postgres" {
 		query := updateSQL + " RETURNING " + tokenSelectColumns(s.conn)
-		rows, err := s.conn.Query(ctx, query, nowText, tokenHash, purpose, nowText)
+		rows, err := s.conn.Query(ctx, query, nowText, nowText, tokenHash, purpose, nowText)
 		if err != nil {
 			return nil, err
 		}
@@ -365,12 +642,18 @@ func (s *TokenStore) Consume(ctx context.Context, purpose, rawToken string) (*Au
 		"SELECT %s FROM %s WHERE %s = ? AND %s = ?",
 		tokenSelectColumns(s.conn), qi(s.table), qi("token_hash"), qi("purpose"),
 	)
+	if drv := s.conn.Driver().Name(); drv == "Mysql" || drv == "Postgres" {
+		// Use a locking current read so concurrent Rotate callers under
+		// REPEATABLE READ (MySQL) observe the freshly committed consumed_at
+		// timestamp instead of a stale MVCC snapshot.
+		selectSQL += " FOR UPDATE"
+	}
 
 	var tok *AuthToken
 	err := retrySQLiteBusy(ctx, s.conn, func() error {
 		tok = nil
 		run := func(qCtx context.Context) error {
-			res, eErr := s.conn.Execute(qCtx, updateSQL, nowText, tokenHash, purpose, nowText)
+			res, eErr := s.conn.Execute(qCtx, updateSQL, nowText, nowText, tokenHash, purpose, nowText)
 			if eErr != nil {
 				return eErr
 			}
@@ -428,9 +711,9 @@ func (s *TokenStore) Verify(ctx context.Context, purpose, rawToken string) (*Aut
 	nowText := formatTokenTime(s.now().UTC().Truncate(time.Microsecond))
 	qi := s.conn.QuoteIdentifier
 	query := fmt.Sprintf(
-		"SELECT %s FROM %s WHERE %s = ? AND %s = ? AND %s IS NULL AND %s > ?",
+		"SELECT %s FROM %s WHERE %s = ? AND %s = ? AND %s IS NULL AND %s IS NULL AND %s > ?",
 		tokenSelectColumns(s.conn), qi(s.table),
-		qi("token_hash"), qi("purpose"), qi("used_at"), qi("expires_at"),
+		qi("token_hash"), qi("purpose"), qi("used_at"), qi("revoked_at"), qi("expires_at"),
 	)
 
 	var tok *AuthToken
@@ -481,16 +764,16 @@ func (s *TokenStore) RevokeForUser(ctx context.Context, userID, purpose string) 
 	var args []any
 	if purpose == "" {
 		query = fmt.Sprintf(
-			"UPDATE %s SET %s = ? WHERE %s = ? AND %s IS NULL",
-			qi(s.table), qi("used_at"), qi("user_id"), qi("used_at"),
+			"UPDATE %s SET %s = ?, %s = ? WHERE %s = ? AND %s IS NULL AND %s IS NULL",
+			qi(s.table), qi("used_at"), qi("revoked_at"), qi("user_id"), qi("used_at"), qi("revoked_at"),
 		)
-		args = []any{nowText, userID}
+		args = []any{nowText, nowText, userID}
 	} else {
 		query = fmt.Sprintf(
-			"UPDATE %s SET %s = ? WHERE %s = ? AND %s = ? AND %s IS NULL",
-			qi(s.table), qi("used_at"), qi("user_id"), qi("purpose"), qi("used_at"),
+			"UPDATE %s SET %s = ?, %s = ? WHERE %s = ? AND %s = ? AND %s IS NULL AND %s IS NULL",
+			qi(s.table), qi("used_at"), qi("revoked_at"), qi("user_id"), qi("purpose"), qi("used_at"), qi("revoked_at"),
 		)
-		args = []any{nowText, userID, purpose}
+		args = []any{nowText, nowText, userID, purpose}
 	}
 
 	return retrySQLiteBusy(ctx, s.conn, func() error {
@@ -538,7 +821,7 @@ func RegisterTokenCleanupJob(reg *jobs.Registry, store *TokenStore) {
 }
 
 func tokenSelectColumns(conn *database.Connection) string {
-	cols := []string{"id", "user_id", "purpose", "token_hash", "expires_at", "used_at", "metadata", "created"}
+	cols := []string{"id", "user_id", "purpose", "token_hash", "family_id", "expires_at", "used_at", "consumed_at", "revoked_at", "metadata", "created"}
 	quoted := make([]string, len(cols))
 	for i, c := range cols {
 		quoted[i] = conn.QuoteIdentifier(c)
@@ -552,14 +835,20 @@ type tokenRowScanner interface {
 
 func scanAuthToken(s tokenRowScanner) (*AuthToken, error) {
 	var (
-		tok     AuthToken
-		expRaw  any
-		usedRaw any
-		meta    sql.NullString
-		created any
+		tok         AuthToken
+		familyID    sql.NullString
+		expRaw      any
+		usedRaw     any
+		consumedRaw any
+		revokedRaw  any
+		meta        sql.NullString
+		created     any
 	)
-	if err := s.Scan(&tok.ID, &tok.UserID, &tok.Purpose, &tok.TokenHash, &expRaw, &usedRaw, &meta, &created); err != nil {
+	if err := s.Scan(&tok.ID, &tok.UserID, &tok.Purpose, &tok.TokenHash, &familyID, &expRaw, &usedRaw, &consumedRaw, &revokedRaw, &meta, &created); err != nil {
 		return nil, err
+	}
+	if familyID.Valid {
+		tok.FamilyID = familyID.String
 	}
 	if tm, ok, err := parseTokenTime(expRaw); err != nil {
 		return nil, err
@@ -570,6 +859,16 @@ func scanAuthToken(s tokenRowScanner) (*AuthToken, error) {
 		return nil, err
 	} else if ok {
 		tok.UsedAt = &tm
+	}
+	if tm, ok, err := parseTokenTime(consumedRaw); err != nil {
+		return nil, err
+	} else if ok {
+		tok.ConsumedAt = &tm
+	}
+	if tm, ok, err := parseTokenTime(revokedRaw); err != nil {
+		return nil, err
+	} else if ok {
+		tok.RevokedAt = &tm
 	}
 	if meta.Valid && strings.TrimSpace(meta.String) != "" {
 		if err := json.Unmarshal([]byte(meta.String), &tok.Metadata); err != nil {
@@ -645,6 +944,48 @@ func isSQLiteBusyErr(err error) bool {
 	}
 	base := code & 0xff
 	return base == 5 || base == 6 // SQLITE_BUSY or SQLITE_LOCKED
+}
+
+func isRetryableTxErr(conn *database.Connection, err error) bool {
+	if isSQLiteConn(conn) {
+		return isSQLiteBusyErr(err)
+	}
+	if codeStr, ok := database.DriverErrorCode(err); ok && codeStr == "1213" {
+		return true // MySQL ER_LOCK_DEADLOCK
+	}
+	var sqlStateErr interface {
+		error
+		SQLState() string
+	}
+	if errors.As(err, &sqlStateErr) {
+		switch sqlStateErr.SQLState() {
+		case "40001", "40P01":
+			return true
+		}
+	}
+	return false
+}
+
+func retryTx(ctx context.Context, conn *database.Connection, fn func() error) error {
+	if conn != nil && conn.InTransaction(ctx) {
+		return fn()
+	}
+	const maxTries = 25
+	wait := 5 * time.Millisecond
+	for attempt := 0; ; attempt++ {
+		err := fn()
+		if err == nil || attempt >= maxTries || !isRetryableTxErr(conn, err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		wait = min(wait*2, 50*time.Millisecond)
+	}
 }
 
 func retrySQLiteBusy(ctx context.Context, conn *database.Connection, fn func() error) error {

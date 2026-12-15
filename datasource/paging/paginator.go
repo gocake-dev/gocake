@@ -345,9 +345,57 @@ func extractData(repo datasource.Repository, params url.Values, s Settings) opti
 	}
 	o.sortable = s.SortableFields
 	validateSort(repo, &o, s.SortableFields, sort, hasSort, direction, hasDirection)
+	o.order = appendPrimaryKeyTieBreaker(repo, o.order)
 	o.limit = max(min(max(o.limit, 1), o.maxLimit), 1)
 	o.page = max(o.page, 1)
 	return o
+}
+
+// ResolveOrder returns the validated, qualified ORDER BY entries (including a
+// deterministic primary-key tie-breaker when repo exposes PrimaryKey) for
+// params and settings.
+func ResolveOrder(repo datasource.Repository, params url.Values, settings Settings) []Order {
+	if repo == nil {
+		return nil
+	}
+	return slices.Clone(extractData(repo, params, settings).order)
+}
+
+type primaryKeyRepository interface {
+	PrimaryKey() []string
+}
+
+// appendPrimaryKeyTieBreaker appends the repository's primary key columns as a
+// deterministic tie-breaker whenever the current order does not already include
+// all primary key columns, guaranteeing total-order pagination across pages.
+func appendPrimaryKeyTieBreaker(repo datasource.Repository, order []Order) []Order {
+	pkRepo, ok := repo.(primaryKeyRepository)
+	if !ok {
+		return order
+	}
+	pks := pkRepo.PrimaryKey()
+	if len(pks) == 0 {
+		return order
+	}
+	alias := repo.Alias()
+	dir := Asc
+	if len(order) > 0 && strings.EqualFold(order[len(order)-1].Direction, Desc) {
+		dir = Desc
+	}
+	for _, pk := range pks {
+		if pk == "" {
+			continue
+		}
+		qual := pk
+		if alias != "" {
+			qual = alias + "." + pk
+		}
+		if hasOrderField(order, qual) || hasOrderField(order, pk) {
+			continue
+		}
+		order = append(order, Order{Field: qual, Direction: dir})
+	}
+	return order
 }
 
 // validateSort turns the requested sort and direction into the order,

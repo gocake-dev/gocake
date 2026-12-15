@@ -86,6 +86,15 @@ func (d *Definition) SetConcrete(concrete any) *Definition {
 	return d
 }
 
+// swapConcrete atomically transforms d's concrete value/factory under d.mu
+// and clears any cached shared instance.
+func (d *Definition) swapConcrete(fn func(prev any) any) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.concrete = fn(d.concrete)
+	d.resolved, d.done = nil, false
+}
+
 // SetShared makes the definition build its service once (true) or on
 // every Get (false).
 func (d *Definition) SetShared(shared bool) *Definition {
@@ -462,6 +471,71 @@ func (c *Container) runServices(ctx context.Context, e *providerEntry) {
 	if err := e.provider.Services(ctx, c); err != nil {
 		e.err = fmt.Errorf("registering services of %T: %w", e.provider, err)
 	}
+}
+
+// Provide registers a typed service factory under id (respecting c's
+// DefaultToShared setting). It eliminates untyped any boilerplate when
+// registering factories on Container.
+func Provide[T any](c *Container, id string, factory func(context.Context, *Container) (T, error)) *Definition {
+	if c == nil {
+		panic("core: Provide with nil container")
+	}
+	if factory == nil {
+		panic("core: Provide with nil factory")
+	}
+	return c.Add(id, Factory(func(ctx context.Context, c *Container) (any, error) {
+		return factory(ctx, c)
+	}))
+}
+
+// ProvideShared registers a shared (singleton) typed service factory under id.
+func ProvideShared[T any](c *Container, id string, factory func(context.Context, *Container) (T, error)) *Definition {
+	if c == nil {
+		panic("core: ProvideShared with nil container")
+	}
+	if factory == nil {
+		panic("core: ProvideShared with nil factory")
+	}
+	return c.AddShared(id, Factory(func(ctx context.Context, c *Container) (any, error) {
+		return factory(ctx, c)
+	}))
+}
+
+// Decorate wraps the existing service registered under id with wrap, keeping
+// compile-time type safety for T. It triggers lazy ServiceProvider registration
+// via Container.Extend if needed, returning an error wrapping ErrServiceNotFound
+// when id has no definition. Multiple calls to Decorate on the same id compose
+// in registration order while preserving the definition's shared setting.
+// When the underlying concrete does not produce a T, resolving id returns an
+// error wrapping ErrContainer.
+func Decorate[T any](ctx context.Context, c *Container, id string, wrap func(ctx context.Context, c *Container, inner T) (T, error)) error {
+	if c == nil {
+		return fmt.Errorf("%w: cannot decorate `%s` on nil container", ErrContainer, id)
+	}
+	if wrap == nil {
+		return fmt.Errorf("%w: decorator for `%s` must not be nil", ErrContainer, id)
+	}
+	def, err := c.Extend(ctx, id)
+	if err != nil {
+		return err
+	}
+	def.swapConcrete(func(prev any) any {
+		return Factory(func(ctx context.Context, c *Container) (any, error) {
+			v := prev
+			if f, ok := prev.(Factory); ok {
+				var innerErr error
+				if v, innerErr = f(ctx, c); innerErr != nil {
+					return nil, innerErr
+				}
+			}
+			inner, ok := v.(T)
+			if !ok {
+				return nil, fmt.Errorf("%w: decorating service `%s`: got %T, want %s", ErrContainer, id, v, reflect.TypeFor[T]())
+			}
+			return wrap(ctx, c, inner)
+		})
+	})
+	return nil
 }
 
 // Service returns the service id as a T: Get, then a type assertion that

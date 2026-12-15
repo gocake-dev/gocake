@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/core"
 	"github.com/gocake-dev/gocake/datasource"
 	"github.com/gocake-dev/gocake/datasource/paging"
 	"github.com/gocake-dev/gocake/event"
@@ -127,6 +128,7 @@ type BaseController struct {
 	plugin           string
 	request          *cakehttp.ServerRequest
 	response         *cakehttp.Response
+	container        *core.Container
 	templates        *view.Templates
 	viewBuilder      *view.Builder
 	noAutoRender     bool
@@ -272,6 +274,23 @@ func (c *BaseController) Response() *cakehttp.Response { return c.response }
 
 // SetResponse replaces the response being built.
 func (c *BaseController) SetResponse(r *cakehttp.Response) { c.response = r }
+
+// Container returns the application's DI container, preferring any container
+// explicitly bound via SetContainer and falling back to
+// cakehttp.ContainerFromRequest(c.request).
+func (c *BaseController) Container() *core.Container {
+	if c.container != nil {
+		return c.container
+	}
+	return cakehttp.ContainerFromRequest(c.request)
+}
+
+// SetContainer explicitly binds container to this controller (useful in unit
+// tests invoking a controller outside cakehttp.BaseApplication).
+func (c *BaseController) SetContainer(container *core.Container) *BaseController {
+	c.container = container
+	return c
+}
 
 // Components returns the ComponentRegistry for this controller, creating it
 // on first use, Controller::components.

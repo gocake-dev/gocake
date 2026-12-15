@@ -126,8 +126,9 @@ func fixture(t *testing.T) *orm.Table[ScaffoldMock] {
 // site is an application with routes to the scaffolded controller, a
 // layout and a flash element; extra templates are added to it.
 type site struct {
-	routes  *routing.RouteCollection
-	factory *controller.Factory
+	routes    *routing.RouteCollection
+	factory   *controller.Factory
+	templates *view.Templates
 }
 
 func newSite(t *testing.T, table *orm.Table[ScaffoldMock], extra fstest.MapFS) *site {
@@ -152,10 +153,11 @@ func newSiteWith(t *testing.T, extra fstest.MapFS, newController func() controll
 	}
 	routes := routing.NewRouteCollection()
 	routing.NewRouteBuilder(routes, "/", nil).SetRouteClass(routing.DashedRouteClass).Fallbacks(nil)
+	templates := view.NewTemplates(files, false)
 	factory := controller.NewFactory().
-		SetTemplates(view.NewTemplates(files, false)).
+		SetTemplates(templates).
 		Register("ScaffoldMock", newController)
-	return &site{routes: routes, factory: factory}
+	return &site{routes: routes, factory: factory, templates: templates}
 }
 
 // do sends a request with form data (nil for none) and returns the

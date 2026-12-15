@@ -83,6 +83,18 @@ anything is stored.
 The cipher itself is an `utility.Engine`; `utility.AES256CBC` is the
 default and `utility.SetEngine` replaces it.
 
+### Domain-separated AEAD secret box (`SecretBox`)
+
+For encrypting database-stored application secrets at rest (webhook signing
+secrets, SMTP or integration API keys, OIDC client secrets), use
+`utility.NewSecretBox(primaryKeyID, primaryKey, purpose, utility.WithFallbackKeys(oldKeys))`.
+`SecretBox` derives a 32-byte per-purpose key via HKDF-SHA256 from
+`(masterKey, purpose)`, encrypts with AES-256-GCM using random 12-byte nonces
+and AAD binding `(version, keyID, purpose)`, and outputs a versioned envelope
+`v1:<keyID>:<base64>`. Empty or weak keys (< 32 bytes or all-zero) return
+`utility.ErrWeakSecretKey`; `NeedsReencrypt(ciphertext)` flags ciphertexts
+encrypted under fallback keys during key rotation.
+
 ### Encrypted cookies
 
 `utility.EncryptCookie(value, key)` encrypts a cookie value in CakePHP's

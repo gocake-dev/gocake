@@ -25,8 +25,9 @@ type PluginApplication interface {
 //
 // The hooks that take types of other packages are interfaces of those
 // packages: routing.RoutesPlugin, cakehttp.MiddlewarePlugin,
-// console.ConsolePlugin, event.EventsPlugin, and downstream jobs/realtime
-// plugin interfaces using core.HookJobs and core.HookRealtime.
+// console.ConsolePlugin, event.EventsPlugin, migrations.MigrationsPlugin,
+// view.TemplatesPlugin, authorization.PermissionsPlugin, and downstream
+// jobs/realtime plugin interfaces using core.HookJobs and core.HookRealtime.
 type BootstrapPlugin interface {
 	Plugin
 	Bootstrap(ctx context.Context, plugins *PluginCollection) error

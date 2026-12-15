@@ -17,6 +17,8 @@ The packages `github.com/gocake-dev/gocake/cakehttp`,
 | `MiddlewareQueue` / `Runner` | `cakehttp.NewMiddlewareQueue()` / `cakehttp.NewRunner()` |
 | `CsrfProtectionMiddleware` | `cakehttp.NewCsrfProtectionMiddleware(...)` |
 | `SecurityHeadersMiddleware` | `cakehttp.NewSecurityHeadersMiddleware()` |
+| `CORSMiddleware` | `cakehttp.NewCORSMiddleware(cakehttp.CORSConfig{...})` |
+| `RequestIDMiddleware` | `cakehttp.NewRequestIDMiddleware(cakehttp.RequestIDConfig{...})` |
 | `HealthMiddleware` | `cakehttp.NewHealthMiddleware(...)` (`/healthz`, `/readyz`) |
 | `ServerConfig.TrustedProxies` | `cakehttp.ParseTrustedProxies(...)` / `TRUSTED_PROXIES` |
 | `Session` / `Cookie` | `cakehttp.Session` / `cakehttp.Cookie` |
@@ -25,7 +27,8 @@ The packages `github.com/gocake-dev/gocake/cakehttp`,
 
 ## Middleware pipeline
 
-Add middleware (`SecurityHeadersMiddleware`, `CsrfProtectionMiddleware`,
+Add middleware (`SecurityHeadersMiddleware`, `CORSMiddleware`,
+`RequestIDMiddleware`, `CsrfProtectionMiddleware`,
 `BodyParserMiddleware`, `EncryptedCookieMiddleware`, `HttpsEnforcerMiddleware`,
 `RoutingMiddleware`, `ErrorHandlerMiddleware`, and `CspMiddleware`) to a
 `MiddlewareQueue`:
@@ -117,7 +120,29 @@ func ReadTicketInput(req *cakehttp.ServerRequest) (ticketID int, subject string,
 
 `github.com/gocake-dev/gocake/cakehttp/client` provides CakePHP's HTTP
 client with cookie jars, redirects, authentication adapters, multipart uploads,
-and test mocking:
+test mocking, and built-in SSRF protection via `client.EgressPolicy` /
+`client.NewSafeDialContext`:
+
+- Set `HTTPAdapter.EgressPolicy` or pass `"egress_policy": &client.EgressPolicy{...}`
+  in `client.New(...)` to resolve DNS at dial time, block private, loopback,
+  link-local, CGNAT, multicast, unspecified, cloud-metadata (`169.254.0.0/16`),
+  and IPv4-mapped IPv6 (`::ffff:127.0.0.1`) addresses with `client.ErrEgressBlocked`,
+  and dial the validated IP literal directly (preventing DNS rebinding TOCTOU).
+- Supports `AllowedHosts`, `AllowedCIDRs`, `AllowedPorts` (default `[80, 443]`),
+  `BlockRedirects` (blocked by default when a policy is active unless
+  `AllowRedirects: true`), and a custom `Resolver` for deterministic tests.
+
+### CORS and Request-ID middleware (`cakehttp`)
+
+- `cakehttp.NewCORSMiddleware(cakehttp.CORSConfig{...})` wraps `CorsBuilder`
+  into full middleware with `204 No Content` `OPTIONS` preflight short-circuit,
+  strict `AllowedOrigins` allowlists (optional `RejectDisallowedOrigin` `403`,
+  per-path `PublicPrefixes` for embeddable routes), and proper `Vary: Origin`.
+- `cakehttp.NewRequestIDMiddleware(cakehttp.RequestIDConfig{...})` assigns a
+  cryptographically random UUID (or sanitized incoming header when
+  `TrustIncoming: true`), stores it in `req.Context()` (`cakehttp.RequestID(ctx)`)
+  and `req.Attribute("requestId")`, emits the `X-Request-ID` response header,
+  and exposes `cakehttp.RequestIDLogAttr(ctx)` for `slog` integration.
 
 ```go
 // FetchJSON calls an HTTP endpoint using cakehttp/client.Client and decodes JSON.

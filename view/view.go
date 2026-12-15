@@ -66,6 +66,8 @@ type Templates struct {
 	pluginFS   map[string]fs.FS
 	plugins    *core.PluginCollection
 	cells      map[string]CellFactory
+	slots      map[string][]slotEntry
+	slotSeq    uint64
 	debug      bool
 	mu         sync.RWMutex
 	cache      map[string]*template.Template
@@ -218,6 +220,8 @@ var placeholderFuncs = template.FuncMap{
 	"endBlock":    func() string { return "" },
 	"extend":      func(string) (string, error) { return "", nil },
 	"cell":        func(string, ...any) (template.HTML, error) { return "", nil },
+	"slot":        func(string, ...any) (template.HTML, error) { return "", nil },
+	"hasSlot":     func(string) bool { return false },
 	"form":        func() *FormHelper { return nil },
 	"flash":       func() *FlashHelper { return nil },
 	"paginator":   func() *PaginatorHelper { return nil },
@@ -711,6 +715,12 @@ func (v *View) builtinFuncs(ctx context.Context) template.FuncMap {
 		},
 		"cell": func(spec string, args ...any) (template.HTML, error) {
 			return renderCellHTML(ctx, v, spec, args...)
+		},
+		"slot": func(name string, args ...any) (template.HTML, error) {
+			return v.Slot(ctx, name, args...)
+		},
+		"hasSlot": func(name string) bool {
+			return v.HasSlot(name)
 		},
 		// form returns the view's FormHelper.
 		"form": func() *FormHelper { return v.form },
