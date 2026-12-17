@@ -782,6 +782,104 @@ func (s *TokenStore) RevokeForUser(ctx context.Context, userID, purpose string) 
 	})
 }
 
+// RevokeByID revokes a single active token by id scoped to userID (returns false
+// when no active matching token exists).
+func (s *TokenStore) RevokeByID(ctx context.Context, userID string, tokenID int64) (bool, error) {
+	if s == nil || s.conn == nil {
+		return false, ErrNilConnection
+	}
+	if userID == "" || tokenID <= 0 {
+		return false, nil
+	}
+	nowText := formatTokenTime(s.now().UTC().Truncate(time.Microsecond))
+	qi := s.conn.QuoteIdentifier
+	query := fmt.Sprintf(
+		"UPDATE %s SET %s = ?, %s = ? WHERE %s = ? AND %s = ? AND %s IS NULL",
+		qi(s.table), qi("used_at"), qi("revoked_at"), qi("id"), qi("user_id"), qi("revoked_at"),
+	)
+	var affected int64
+	err := retrySQLiteBusy(ctx, s.conn, func() error {
+		res, eErr := s.conn.Execute(ctx, query, nowText, nowText, tokenID, userID)
+		if eErr != nil {
+			return eErr
+		}
+		n, aErr := res.RowsAffected()
+		if aErr != nil {
+			return aErr
+		}
+		affected = n
+		return nil
+	})
+	return affected > 0, err
+}
+
+// ListForUser returns non-revoked, non-expired tokens for userID and purpose
+// (without plaintext secrets) ordered newest-first.
+func (s *TokenStore) ListForUser(ctx context.Context, userID, purpose string) ([]*AuthToken, error) {
+	if s == nil || s.conn == nil {
+		return nil, ErrNilConnection
+	}
+	nowText := formatTokenTime(s.now().UTC().Truncate(time.Microsecond))
+	qi := s.conn.QuoteIdentifier
+	query := fmt.Sprintf(
+		"SELECT %s, %s, %s, %s, %s, %s, %s FROM %s WHERE %s = ? AND %s = ? AND %s IS NULL AND %s > ? ORDER BY %s DESC",
+		qi("id"), qi("user_id"), qi("purpose"), qi("family_id"), qi("expires_at"), qi("metadata"), qi("created"),
+		qi(s.table), qi("user_id"), qi("purpose"), qi("revoked_at"), qi("expires_at"), qi("id"),
+	)
+	rows, err := s.conn.Query(ctx, query, userID, purpose, nowText)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*AuthToken
+	for rows.Next() {
+		var (
+			tok      AuthToken
+			famRaw   sql.NullString
+			expRaw   any
+			metaRaw  sql.NullString
+			creatRaw any
+		)
+		if err := rows.Scan(&tok.ID, &tok.UserID, &tok.Purpose, &famRaw, &expRaw, &metaRaw, &creatRaw); err != nil {
+			return nil, err
+		}
+		if famRaw.Valid {
+			tok.FamilyID = famRaw.String
+		}
+		if t, ok := parseTokenTimestamp(expRaw); ok {
+			tok.ExpiresAt = t
+		}
+		if t, ok := parseTokenTimestamp(creatRaw); ok {
+			tok.Created = t
+		}
+		if metaRaw.Valid && strings.TrimSpace(metaRaw.String) != "" {
+			var m map[string]any
+			if err := json.Unmarshal([]byte(metaRaw.String), &m); err == nil {
+				tok.Metadata = m
+			}
+		}
+		out = append(out, &tok)
+	}
+	return out, rows.Err()
+}
+
+func parseTokenTimestamp(raw any) (time.Time, bool) {
+	switch v := raw.(type) {
+	case time.Time:
+		return v, true
+	case string:
+		for _, layout := range []string{tokenTimeLayout, time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05"} {
+			if t, err := time.Parse(layout, strings.TrimSpace(v)); err == nil {
+				return t, true
+			}
+		}
+	case []byte:
+		return parseTokenTimestamp(string(v))
+	}
+	return time.Time{}, false
+}
+
 // PruneExpired deletes all token rows whose expires_at is at or before the
 // current store time and returns the number of deleted rows.
 func (s *TokenStore) PruneExpired(ctx context.Context) (int64, error) {
