@@ -1,0 +1,19 @@
+package controller
+
+import (
+	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/scaffold"
+
+	"[[.Module]]/model"
+)
+
+// ItemsController serves /api/v1/items via GoCake's headless scaffold.NewAPI.
+type ItemsController struct {
+	controller.BaseController
+	*scaffold.Scaffold[model.Item]
+}
+
+// NewItemsController constructs the headless JSON API controller for items.
+func NewItemsController(items *model.ItemsTable) *ItemsController {
+	return &ItemsController{Scaffold: scaffold.NewAPI(items.Table)}
+}

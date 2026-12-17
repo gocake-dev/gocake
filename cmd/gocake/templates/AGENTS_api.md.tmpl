@@ -1,0 +1,16 @@
+# [[.AppName]] — Headless GoCake JSON API
+
+This project is a **pure headless JSON API** built on `github.com/gocake-dev/gocake`.
+
+## Structure
+- `application.go` — Middleware stack (`RequestID`, `CORS`, `SecurityHeaders`, `Health`, template-free JSON `cakeerror`, `Routing`, `BodyParser`) and controller registration.
+- `config/routes.go` — `/api/v1` REST routes via `routing.Resources`.
+- `model/` — ORM entities, validators, application rules (`OnBuildRules`), timestamps, and soft-delete behaviors.
+- `controller/` — Thin controllers embedding `*scaffold.Scaffold[E]` (`scaffold.NewAPI`), delegating business transactions to `model/`.
+- `migrations/` — Portable 3-DB schema migrations (`SQLite`, `PostgreSQL`, `MySQL`).
+
+## Commands
+- `go run ./cmd/cake migrations migrate`
+- `go run ./cmd/cake routes`
+- `go run ./cmd/cake inspect --summary`
+- `go vet ./... && go test -race ./...`

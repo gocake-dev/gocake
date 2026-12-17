@@ -50,10 +50,25 @@ var generatedFiles = []fileMapping{
 	{"templates/webroot_css_style.css.tmpl", "webroot/css/style.css"},
 }
 
+var generatedAPIFiles = []fileMapping{
+	{"templates/go.mod.tmpl", "go.mod"},
+	{"templates/gitignore.tmpl", ".gitignore"},
+	{"templates/AGENTS_api.md.tmpl", "AGENTS.md"},
+	{"templates/application_api.go.tmpl", "application.go"},
+	{"templates/application_api_test.go.tmpl", "application_test.go"},
+	{"templates/cmd_cake_main.go.tmpl", "cmd/cake/main.go"},
+	{"templates/config_routes_api.go.tmpl", "config/routes.go"},
+	{"templates/migrations_migrations.go.tmpl", "migrations/migrations.go"},
+	{"templates/migrations_create_items.go.tmpl", "migrations/20260101000000_create_items.go"},
+	{"templates/model_item.go.tmpl", "model/item.go"},
+	{"templates/controller_items_api.go.tmpl", "controller/items_controller.go"},
+}
+
 type newOptions struct {
 	targetDir string
 	module    string
 	force     bool
+	api       bool
 }
 
 func run(argv []string, stdout, stderr io.Writer) int {
@@ -103,6 +118,8 @@ func parseNewArgs(args []string) (newOptions, bool, error) {
 			return opts, true, nil
 		case arg == "--force" || arg == "-f":
 			opts.force = true
+		case arg == "--api":
+			opts.api = true
 		case strings.HasPrefix(arg, "--module="):
 			opts.module = strings.TrimPrefix(arg, "--module=")
 		case arg == "--module" || arg == "-m":
@@ -160,7 +177,11 @@ func generateApp(opts newOptions) (appTemplateData, error) {
 		GoCakeVersion: ver,
 	}
 
-	for _, fm := range generatedFiles {
+	files := generatedFiles
+	if opts.api {
+		files = generatedAPIFiles
+	}
+	for _, fm := range files {
 		raw, err := templateFS.ReadFile(fm.tmpl)
 		if err != nil {
 			return data, fmt.Errorf("reading template %s: %w", fm.tmpl, err)
@@ -218,17 +239,18 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "gocake scaffolds and manages GoCake applications.")
 	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintln(w, "Usage:")
-	_, _ = fmt.Fprintln(w, "  gocake new <app-name> [--module <path>] [--force]")
+	_, _ = fmt.Fprintln(w, "  gocake new <app-name> [--module <path>] [--api] [--force]")
 	_, _ = fmt.Fprintln(w, "  gocake version")
 	_, _ = fmt.Fprintln(w, "  gocake help")
 }
 
 func printNewUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "Usage:")
-	_, _ = fmt.Fprintln(w, "  gocake new <app-name> [--module <path>] [--force]")
+	_, _ = fmt.Fprintln(w, "  gocake new <app-name> [--module <path>] [--api] [--force]")
 	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintln(w, "Flags:")
 	_, _ = fmt.Fprintln(w, "  -m, --module string   Go module path for go.mod (defaults to <app-name>)")
+	_, _ = fmt.Fprintln(w, "      --api             Generate a pure headless JSON API app (no HTML templates, webroot, or CSRF)")
 	_, _ = fmt.Fprintln(w, "  -f, --force           Overwrite files in an existing non-empty directory")
 }
 

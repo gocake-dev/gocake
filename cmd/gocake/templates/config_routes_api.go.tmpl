@@ -1,0 +1,11 @@
+// Package config declares [[.AppName]]'s headless /api/v1 REST routes.
+package config
+
+import "github.com/gocake-dev/gocake/routing"
+
+// Routes connects /api/v1 REST resources.
+func Routes(routes *routing.RouteBuilder) {
+	routes.Scope("/api/v1", nil, func(v1 *routing.RouteBuilder) {
+		v1.Resources("Items", routing.ResourceOptions{ID: routing.IDPattern}, nil)
+	})
+}
