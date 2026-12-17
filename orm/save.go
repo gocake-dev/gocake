@@ -110,7 +110,7 @@ func (t *Table[E]) patch(ctx context.Context, e *E, data map[string]any, all boo
 	// (_buildPropertyMap runs after the event).
 	data = t.prefixedData(cloneData(data))
 	names := t.associationNames()
-	eo := o.eventOptions(names)
+	eo := o.eventOptions(names, t.IsNew(e))
 	ev, err := t.dispatch(ctx, EventBeforeMarshal, map[string]any{"data": data, "options": eo})
 	if err != nil {
 		return err

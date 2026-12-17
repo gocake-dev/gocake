@@ -283,19 +283,23 @@ type MarshalEventOptions struct {
 	// ('translations' => false). A Model.beforeMarshal listener may set it
 	// to false to skip translation marshalling.
 	Translations bool
+	// IsNew reports whether the marshalling operation is creating a new entity
+	// (NewEntity) rather than patching an existing persisted entity (PatchEntity).
+	IsNew bool
 }
 
 // eventOptions returns the options Model.beforeMarshal shows; names are
 // the table's associations, the default 'associated'. Associated is a
 // copy of its own, so that withEventOptions sees an edit the listener
 // makes in place as a change.
-func (o *marshalOptions) eventOptions(names []string) *MarshalEventOptions {
+func (o *marshalOptions) eventOptions(names []string, isNew bool) *MarshalEventOptions {
 	return &MarshalEventOptions{
 		Validate:     !o.skipValidation,
 		Validator:    o.validator,
 		Associated:   slices.Clone(o.associatedNames(names)),
 		Association:  o.association,
 		Translations: !o.noTranslations,
+		IsNew:        isNew,
 	}
 }
 
