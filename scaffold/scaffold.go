@@ -752,7 +752,7 @@ func (s *Scaffold[E]) newRequest(ctx context.Context, c *controller.BaseControll
 		return nil, err
 	}
 	modelClass := utility.Singularize(s.table.Alias())
-	isJSON := s.wantsJSON(c.Request())
+	isJSON := s.JSON || c.WantsJSON()
 	self, base, err := selfLinker(c)
 	if err != nil {
 		if !isJSON {
@@ -894,10 +894,10 @@ func scaffoldPageTitle(requested, action, singularHuman, pluralTitle string) str
 	}
 }
 
-// oneDisplayField returns table's display field, which a scaffold shows
-// as one column (CakePHP 2's displayField was one): a display field of
-// several columns (configured, or the fallback to a composite key) is an
-// error, as a composite key is.
+// oneDisplayField returns table's primary display column for scaffold labels.
+// When a table declares multiple display columns (e.g. first_name, last_name),
+// the first column is used as the primary display column so both HTML and
+// headless JSON scaffolds work cleanly without failing at runtime.
 func oneDisplayField(ctx context.Context, table interface {
 	Alias() string
 	DisplayField(context.Context) ([]string, error)
@@ -906,8 +906,8 @@ func oneDisplayField(ctx context.Context, table interface {
 	if err != nil {
 		return "", err
 	}
-	if len(fields) != 1 {
-		return "", fmt.Errorf("scaffold: the display field of %s has the columns %q; a scaffold shows one", table.Alias(), fields)
+	if len(fields) == 0 {
+		return "", fmt.Errorf("scaffold: the display field of %s is empty", table.Alias())
 	}
 	return fields[0], nil
 }
@@ -1800,7 +1800,11 @@ func (s *Scaffold[E]) setEntity(r *request, entity *E) error {
 // record prepares entity for the pages, with its belongsTo keys shown
 // as the related records.
 func (s *Scaffold[E]) record(r *request, entity *E) (Record, error) {
-	return record(r.fields, s.primaryKey, r.self, entity, r.assocs, s.FieldFormatters)
+	return recordWithOptions(r.fields, s.primaryKey, r.self, entity, r.assocs, s.FieldFormatters, true)
+}
+
+func (s *Scaffold[E]) recordForExport(r *request, entity *E) (Record, error) {
+	return recordWithOptions(r.fields, s.primaryKey, r.self, entity, r.assocs, s.FieldFormatters, false)
 }
 
 // record prepares entity, a record of a table with the given columns and
@@ -1808,6 +1812,10 @@ func (s *Scaffold[E]) record(r *request, entity *E) (Record, error) {
 // of one of the belongsTo assocs shows the associated entity's display
 // field, linked to its view, as view.ctp does.
 func record(columns []schema.Column, primaryKey string, link linker, entity any, assocs []association, formatters map[string]func(any) string) (Record, error) {
+	return recordWithOptions(columns, primaryKey, link, entity, assocs, formatters, true)
+}
+
+func recordWithOptions(columns []schema.Column, primaryKey string, link linker, entity any, assocs []association, formatters map[string]func(any) string, includeLinks bool) (Record, error) {
 	key, err := recordValue(entity, primaryKey)
 	if err != nil {
 		return Record{}, err
@@ -1833,25 +1841,29 @@ func record(columns []schema.Column, primaryKey string, link linker, entity any,
 				if err != nil {
 					return Record{}, err
 				}
-				id, err := recordValue(targets[0], a.info.PrimaryKey)
-				if err != nil {
-					return Record{}, err
-				}
 				rec.Fields[i].Value = display(name)
-				rec.Fields[i].URL, err = a.link.urlE("view", display(id))
-				if err != nil {
-					return Record{}, err
+				if includeLinks {
+					id, err := recordValue(targets[0], a.info.PrimaryKey)
+					if err != nil {
+						return Record{}, err
+					}
+					rec.Fields[i].URL, err = a.link.urlE("view", display(id))
+					if err != nil {
+						return Record{}, err
+					}
 				}
 			}
 			break
 		}
 	}
-	for _, dest := range []struct {
-		action string
-		url    *string
-	}{{"view", &rec.ViewURL}, {"edit", &rec.EditURL}, {"delete", &rec.DeleteURL}} {
-		if *dest.url, err = link.urlE(dest.action, rec.Key); err != nil {
-			return Record{}, err
+	if includeLinks {
+		for _, dest := range []struct {
+			action string
+			url    *string
+		}{{"view", &rec.ViewURL}, {"edit", &rec.EditURL}, {"delete", &rec.DeleteURL}} {
+			if *dest.url, err = link.urlE(dest.action, rec.Key); err != nil {
+				return Record{}, err
+			}
 		}
 	}
 	return rec, nil

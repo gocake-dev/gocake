@@ -90,7 +90,7 @@ func (s *Scaffold[E]) exportCSV(ctx context.Context, r *request, q *orm.Query[E]
 
 			writeBatch := func(batch []E) error {
 				for i := range batch {
-					rec, recErr := s.record(r, &batch[i])
+					rec, recErr := s.recordForExport(r, &batch[i])
 					if recErr != nil {
 						return recErr
 					}
