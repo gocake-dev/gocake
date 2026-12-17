@@ -66,6 +66,29 @@ func (e *PersistenceFailedError) Error() string {
 	return msg
 }
 
+// ValidationErrors returns the top-level field validation and application-rule
+// errors recorded on e.Entity, or nil if e.Entity has none.
+func (e *PersistenceFailedError) ValidationErrors() validation.Errors {
+	if e == nil || e.Entity == nil {
+		return nil
+	}
+	if tracker, ok := e.Entity.(interface{ Errors() validation.Errors }); ok {
+		return tracker.Errors()
+	}
+	return nil
+}
+
+// HasRule reports whether field on e.Entity failed the named validation or
+// application rule (for example HasRule("email", "_isUnique")).
+func (e *PersistenceFailedError) HasRule(field, rule string) bool {
+	errs := e.ValidationErrors()
+	if errs == nil {
+		return false
+	}
+	_, ok := errs[field].Get(rule)
+	return ok
+}
+
 // flatten appends the errors as Hash::flatten writes Entity::getErrors:
 // one `path: "message"` entry per message, the path joining field,
 // property, index and rule names with dots (a message without a rule

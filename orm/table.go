@@ -250,6 +250,77 @@ func (t *Table[E]) Connection() (*database.Connection, error) {
 	return conn, nil
 }
 
+// Transactional runs fn inside a database transaction on the table's connection,
+// propagating nested transaction and savepoint semantics through ctx.
+func (t *Table[E]) Transactional(ctx context.Context, fn func(context.Context) error) error {
+	conn, err := t.Connection()
+	if err != nil {
+		return err
+	}
+	return conn.Transactional(ctx, fn)
+}
+
+// GetForUpdate loads the entity with primaryKey inside an active transaction,
+// acquiring a dialect-appropriate write lock (SELECT ... FOR UPDATE on
+// PostgreSQL and MySQL; relies on SQLite's immediate write transaction lock).
+// It bypasses any result cache and returns *datasource.RecordNotFoundError (404)
+// when no visible row matches. Calling GetForUpdate outside a transaction
+// returns an error.
+func (t *Table[E]) GetForUpdate(ctx context.Context, primaryKey any, options ...GetOptions) (*E, error) {
+	if len(options) > 1 {
+		return nil, fmt.Errorf("orm: GetForUpdate on %s takes GetOptions once, not %d times", t.alias, len(options))
+	}
+	conn, err := t.Connection()
+	if err != nil {
+		return nil, err
+	}
+	if !conn.InTransaction(ctx) {
+		return nil, fmt.Errorf("orm: GetForUpdate on %s requires an active transaction", t.alias)
+	}
+	var o GetOptions
+	if len(options) == 1 {
+		o = options[0]
+	}
+	key, err := t.normalizePrimaryKey(primaryKey)
+	if err != nil {
+		return nil, err
+	}
+	finder := o.Finder
+	if finder == "" {
+		finder = "all"
+	}
+	q := t.query().ApplyOptions(o.Options).Find(finder, o.Args...)
+	q = q.Where(t.keyConditions(key, t.AliasField))
+	if _, sqlite := conn.Driver().(*database.Sqlite); !sqlite {
+		q.ForUpdate()
+	}
+	return q.FirstOrFail(ctx)
+}
+
+func (t *Table[E]) normalizePrimaryKey(primaryKey any) ([]any, error) {
+	var key []any
+	switch k := primaryKey.(type) {
+	case nil:
+	case []any:
+		key = k
+	case []byte:
+		key = []any{k}
+	default:
+		if rv := reflect.ValueOf(primaryKey); rv.Kind() == reflect.Slice {
+			key = make([]any, rv.Len())
+			for i := range rv.Len() {
+				key[i] = rv.Index(i).Interface()
+			}
+		} else {
+			key = []any{k}
+		}
+	}
+	if primaryKey == nil || len(key) != len(t.primaryKey) {
+		return nil, &datasource.InvalidPrimaryKeyError{Table: t.table, Key: key}
+	}
+	return key, nil
+}
+
 // Get returns the entity whose primary key is primaryKey, Table::get:
 // a *datasource.RecordNotFoundError (404) when there is none, and a
 // *datasource.InvalidPrimaryKeyError when primaryKey is nil or does not

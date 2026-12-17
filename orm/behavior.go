@@ -7,6 +7,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -118,6 +119,40 @@ type TimestampBehavior struct {
 // Events, CakePHP's default events configuration.
 func DefaultTimestampEvents() map[string][]TimestampField {
 	return map[string][]TimestampField{EventBeforeSave: {{"created", New}, {"modified", Always}}}
+}
+
+// TimestampsAt returns a TimestampBehavior configured for the conventional
+// created_at / updated_at columns used across SQL and JSON API schemas.
+func TimestampsAt() *TimestampBehavior {
+	return &TimestampBehavior{
+		Events: map[string][]TimestampField{
+			EventBeforeSave: {
+				{Column: "created_at", When: New},
+				{Column: "updated_at", When: Always},
+			},
+		},
+	}
+}
+
+// ApplyStringDefault sets data[field] = def inside an OnBeforeMarshal hook when
+// field is absent or an empty/whitespace-only string. Non-string values (e.g.
+// invalid JSON types) are left untouched so validators can reject them.
+func ApplyStringDefault(data map[string]any, field, def string) {
+	v, exists := data[field]
+	if !exists {
+		data[field] = def
+		return
+	}
+	if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+		data[field] = def
+	}
+}
+
+// NormalizeEmail trims and lowercases data[field] when it is present as a string.
+func NormalizeEmail(data map[string]any, field string) {
+	if s, ok := data[field].(string); ok {
+		data[field] = strings.ToLower(strings.TrimSpace(s))
+	}
 }
 
 // Errors of the TimestampBehavior.

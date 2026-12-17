@@ -116,3 +116,26 @@ func (f FieldErrors) Merge(other FieldErrors) FieldErrors {
 
 // Errors are validation errors by field name.
 type Errors map[string]FieldErrors
+
+// Messages returns the first validation error message per field, suitable for
+// structured JSON API error payloads.
+func (e Errors) Messages() map[string]string {
+	out := make(map[string]string, len(e))
+	for field, fe := range e {
+		if msgs := fe.Messages(); len(msgs) > 0 {
+			out[field] = msgs[0]
+		}
+	}
+	return out
+}
+
+// AllMessages returns all validation error messages per field in rule order.
+func (e Errors) AllMessages() map[string][]string {
+	out := make(map[string][]string, len(e))
+	for field, fe := range e {
+		if msgs := fe.Messages(); len(msgs) > 0 {
+			out[field] = msgs
+		}
+	}
+	return out
+}
