@@ -238,16 +238,11 @@ func (p *RolePermissionPolicy) Grant(role, permKey, scope string) *RolePermissio
 	return p
 }
 
-// Scope returns the granted scope for (role, permKey), checking exact key,
-// "<prefix>.*", and "*" wildcards in that order.
-func (p *RolePermissionPolicy) Scope(role, permKey string) (string, bool) {
-	if p == nil || role == "" || permKey == "" {
-		return "", false
-	}
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	perms := p.grants[role]
-	if len(perms) == 0 {
+// MatchPermissionMap resolves permKey against a permKey -> scope map checking
+// exact key, "<prefix>.*", and "*" wildcards in that order. Useful inside
+// custom DB-backed WithScopeResolver callbacks.
+func MatchPermissionMap(perms map[string]string, permKey string) (string, bool) {
+	if len(perms) == 0 || permKey == "" {
 		return "", false
 	}
 	if sc, ok := perms[permKey]; ok && sc != "" {
@@ -262,6 +257,17 @@ func (p *RolePermissionPolicy) Scope(role, permKey string) (string, bool) {
 		return sc, true
 	}
 	return "", false
+}
+
+// Scope returns the granted scope for (role, permKey), checking exact key,
+// "<prefix>.*", and "*" wildcards in that order.
+func (p *RolePermissionPolicy) Scope(role, permKey string) (string, bool) {
+	if p == nil || role == "" || permKey == "" {
+		return "", false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return MatchPermissionMap(p.grants[role], permKey)
 }
 
 // RoleOf extracts the role name from identity.
