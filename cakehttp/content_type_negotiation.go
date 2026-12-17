@@ -31,9 +31,10 @@ func ParseAccept(header string) []AcceptGroup {
 		if strings.Contains(value, ";") {
 			params := strings.Split(value, ";")
 			value = strings.TrimSpace(params[0])
-			for _, p := range params {
-				if q := strings.Index(p, "q="); q >= 0 {
-					quality = p[q+2:]
+			for _, p := range params[1:] {
+				k, v, hasEq := strings.Cut(strings.TrimSpace(p), "=")
+				if hasEq && strings.EqualFold(strings.TrimSpace(k), "q") {
+					quality = strings.TrimSpace(v)
 				}
 			}
 		}
@@ -43,7 +44,7 @@ func ParseAccept(header string) []AcceptGroup {
 			index[quality] = i
 			groups = append(groups, AcceptGroup{Quality: quality})
 		}
-		if quality != "" && quality != "0" {
+		if !isRefusedQuality(quality) {
 			groups[i].Values = append(groups[i].Values, value)
 		}
 	}
@@ -99,12 +100,25 @@ func PreferredType(req *ServerRequest, choices ...string) string {
 	}
 	for _, g := range groups {
 		for _, v := range g.Values {
-			if slices.Contains(choices, v) {
-				return v
+			for _, c := range choices {
+				if strings.EqualFold(c, v) {
+					return c
+				}
 			}
 		}
 	}
 	return ""
+}
+
+func isRefusedQuality(quality string) bool {
+	trimmed := strings.TrimSpace(quality)
+	if trimmed == "" || trimmed == "0" {
+		return true
+	}
+	if f, err := strconv.ParseFloat(trimmed, 64); err == nil && f <= 0 {
+		return true
+	}
+	return false
 }
 
 // AcceptedLanguages returns the languages of the request's Accept-Language

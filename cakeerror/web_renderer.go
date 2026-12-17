@@ -54,6 +54,10 @@ type WebRendererConfig struct {
 	PluginTemplates map[string]*view.Templates
 	// Trace carries an optional pre-captured panic stack string for templates.
 	Trace string
+	// ForceJSON always renders JSON error responses regardless of the request's
+	// Accept header (used by headless API middleware when RenderJSON is true
+	// and Templates is nil).
+	ForceJSON bool
 	// Log is the cakelog.Log instance for internal rendering warnings (scope
 	// "cake.error"); defaults to the global cakelog facade.
 	Log *cakelog.Log
@@ -322,12 +326,18 @@ func (r *WebExceptionRenderer) Render(ctx context.Context) (*RenderOutput, error
 	}
 	debug := r.debugMode()
 
-	// JSON response path when client negotiates JSON (Accept: application/json or _ext=json).
+	// JSON response path when client negotiates JSON (Accept: application/json or _ext=json)
+	// or when configured in template-free headless JSON API mode (Templates == nil).
 	if r.wantsJSON() {
 		payload := map[string]any{
 			"message": message,
 			"url":     urlTarget,
 			"code":    code,
+		}
+		if r.request != nil {
+			if reqID := cakehttp.RequestID(r.request.Context()); reqID != "" {
+				payload["request_id"] = reqID
+			}
 		}
 		if debug {
 			file, line := ErrorFileLine(r.err)
@@ -373,6 +383,9 @@ func (r *WebExceptionRenderer) Render(ctx context.Context) (*RenderOutput, error
 }
 
 func (r *WebExceptionRenderer) wantsJSON() bool {
+	if r.config.ForceJSON {
+		return true
+	}
 	if r.request == nil {
 		return false
 	}

@@ -126,7 +126,7 @@ func (m *BodyParserMiddleware) Process(req *ServerRequest, next Handler) (*Respo
 		// reason; the client learns no more than that here either.
 		return nil, NewBadRequestError("")
 	}
-	return next.Handle(req.WithParsedBody(parsed))
+	return next.Handle(req.WithParsedBody(parsed).WithBody(NewStreamFromBytes(body)))
 }
 
 // DecodeJSON decodes a JSON request body as CakePHP's
