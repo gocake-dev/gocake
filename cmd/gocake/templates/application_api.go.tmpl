@@ -1,0 +1,119 @@
+// Package app wires [[.AppName]]'s pure headless JSON API routes, controllers,
+// middleware, migrations, and CLI commands (zero HTML templates or webroot).
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/gocake-dev/gocake/cakeerror"
+	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/command"
+	"github.com/gocake-dev/gocake/console"
+	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/datasource"
+	"github.com/gocake-dev/gocake/routing"
+	"github.com/gocake-dev/gocake/utility"
+
+	"[[.Module]]/config"
+	appcontroller "[[.Module]]/controller"
+	appmigrations "[[.Module]]/migrations"
+	"[[.Module]]/model"
+
+	// Register SQLite, MySQL, and PostgreSQL database drivers.
+	_ "github.com/gocake-dev/gocake/database"
+)
+
+// Application is the [[.AppName]] headless GoCake JSON API application.
+type Application struct {
+	routes      *routing.RouteCollection
+	controllers *controller.Factory
+	debug       bool
+}
+
+// New constructs the headless API application.
+func New() *Application {
+	routes := routing.NewRouteCollection()
+	config.Routes(routing.NewRouteBuilder(routes, "/", nil))
+
+	debug := os.Getenv("DEBUG") == "true"
+	items := model.NewItemsTable()
+	controllers := controller.NewFactory().
+		Register("Items", func() controller.Controller {
+			return appcontroller.NewItemsController(items)
+		})
+
+	return &Application{
+		routes:      routes,
+		controllers: controllers,
+		debug:       debug,
+	}
+}
+
+// RouteCollection returns the application's route collection for console tooling.
+func (a *Application) RouteCollection() *routing.RouteCollection {
+	return a.routes
+}
+
+// ControllerFactory returns the application's controller factory for `cake inspect`.
+func (a *Application) ControllerFactory() *controller.Factory {
+	return a.controllers
+}
+
+// Bootstrap loads or creates a dev salt and configures DATABASE_URL (defaulting to tmp/dev.sqlite).
+func (a *Application) Bootstrap(_ context.Context) error {
+	salt, err := utility.LoadOrCreateDevSalt("tmp/security-salt")
+	if err != nil {
+		return fmt.Errorf("security salt: %w", err)
+	}
+	utility.SetSalt(salt)
+
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		tmpDir, err := filepath.Abs("tmp")
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(tmpDir, 0o750); err != nil {
+			return err
+		}
+		dsn = "sqlite:///" + filepath.Join(tmpDir, "dev.sqlite")
+	}
+	cfg, err := datasource.ParseDSN(dsn)
+	if err != nil {
+		return fmt.Errorf("DATABASE_URL: %w", err)
+	}
+	return datasource.SetConfig("default", cfg)
+}
+
+// Console registers the application's default CLI commands.
+func (a *Application) Console(commands *console.CommandCollection) *console.CommandCollection {
+	return command.AddDefaultCommands(commands, a, a.routes, appmigrations.Source())
+}
+
+// Middleware configures headless API middleware: RequestID, CORS, SecurityHeaders,
+// Health probe, template-free JSON error handling, routing, and JSON body parsing.
+func (a *Application) Middleware(queue *cakehttp.MiddlewareQueue) *cakehttp.MiddlewareQueue {
+	return queue.Add(
+		cakehttp.NewRequestIDMiddleware(cakehttp.RequestIDConfig{TrustIncoming: true}),
+		cakehttp.NewCORSMiddleware(cakehttp.CORSConfig{
+			AllowedOrigins: []string{"http://localhost:3000", "http://localhost:5173"},
+			ExposedHeaders: []string{"X-Request-ID"},
+		}),
+		cakehttp.NewSecurityHeadersMiddleware().
+			NoSniff().
+			SetXFrameOptions(cakehttp.FrameDeny, "").
+			SetReferrerPolicy(cakehttp.ReferrerNoReferrer),
+		cakehttp.NewHealthMiddleware(cakehttp.HealthConfig{}),
+		cakeerror.NewMiddleware(cakeerror.Config{Debug: a.debug, RenderJSON: true}),
+		routing.NewRoutingMiddleware(a.routes),
+		cakehttp.NewBodyParserMiddleware(cakehttp.BodyParserConfig{}),
+	)
+}
+
+// Handle dispatches a routed API request to its controller.
+func (a *Application) Handle(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
+	return a.controllers.Handle(req)
+}
