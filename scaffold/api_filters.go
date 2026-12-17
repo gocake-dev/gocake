@@ -13,44 +13,15 @@ import (
 	"github.com/gocake-dev/gocake/cakehttp"
 	"github.com/gocake-dev/gocake/database/schema"
 	"github.com/gocake-dev/gocake/orm"
-	"github.com/gocake-dev/gocake/routing"
 	"github.com/gocake-dev/gocake/utility"
 	"github.com/gocake-dev/gocake/validation"
 	"github.com/gocake-dev/gocake/view"
 )
 
-// wantsJSON reports whether this request should be answered with JSON:
-// always true when s.JSON is set, otherwise when the route extension is
-// "json" (.json) or the Accept header prefers application/json over text/html.
-func (s *Scaffold[E]) wantsJSON(req *cakehttp.ServerRequest) bool {
-	if s.JSON {
-		return true
-	}
-	if req == nil {
-		return false
-	}
-	if p, ok := routing.RequestParams(req); ok && strings.EqualFold(p.Ext, "json") {
-		return true
-	}
-	if ext, ok := req.Param("_ext").(string); ok && strings.EqualFold(ext, "json") {
-		return true
-	}
-	return cakehttp.PreferredType(req, "application/json", "text/html") == "application/json"
-}
-
 // renderJSON encodes payload as JSON onto the controller response with status
-// and disables HTML auto-rendering.
+// and disables HTML auto-rendering via BaseController.RespondJSON.
 func (s *Scaffold[E]) renderJSON(r *request, status int, payload any) error {
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	resp := r.c.Response()
-	resp.SetStatus(status)
-	resp.Header().Set("Content-Type", "application/json; charset=UTF-8")
-	resp.SetBody(string(b))
-	r.c.DisableAutoRender()
-	return nil
+	return r.c.RespondJSON(status, payload)
 }
 
 func isNotFoundError(err error) bool {
