@@ -137,8 +137,8 @@ func OwnerScopeInt(
 }
 
 const (
-	actionScopeAttr      = "authorization.actionScope"
-	actionOwnerIntAttr   = "authorization.actionOwnerInt"
+	actionScopeAttr    = "authorization.actionScope"
+	actionOwnerIntAttr = "authorization.actionOwnerInt"
 )
 
 // RequireAction returns a controller middleware (for use with
