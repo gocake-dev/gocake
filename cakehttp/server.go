@@ -640,14 +640,17 @@ func WantsJSONError(r *http.Request) bool {
 	if len(groups) == 0 {
 		return false
 	}
-	if !slices.ContainsFunc(groups, func(g AcceptGroup) bool { return slices.Contains(g.Values, "application/json") }) {
+	containsType := func(vals []string, want string) bool {
+		return slices.ContainsFunc(vals, func(v string) bool { return strings.EqualFold(v, want) })
+	}
+	if !slices.ContainsFunc(groups, func(g AcceptGroup) bool { return containsType(g.Values, "application/json") }) {
 		return false
 	}
 	top := groups[0].Values
-	if slices.Contains(top, "application/json") {
+	if containsType(top, "application/json") {
 		return true
 	}
-	return !slices.Contains(top, "text/html") && !slices.Contains(top, "application/xhtml+xml")
+	return !containsType(top, "text/html") && !containsType(top, "application/xhtml+xml")
 }
 
 // ListenAndServe listens on addr ("host:port") and serves until ctx is

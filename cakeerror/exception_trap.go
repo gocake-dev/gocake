@@ -41,6 +41,9 @@ type ExceptionTrapConfig struct {
 	// DefaultWeb selects WebExceptionRenderer as the fallback renderer instead
 	// of ConsoleExceptionRenderer when RendererFactory is nil.
 	DefaultWeb bool
+	// ForceJSON always renders JSON error responses in WebExceptionRenderer
+	// regardless of Accept header (used for headless API apps without Templates).
+	ForceJSON bool
 	// Templates supplies templates when constructing a fallback WebExceptionRenderer.
 	Templates *view.Templates
 	// Logger logs handled exceptions. Falls back to NewErrorLogger() when nil.
@@ -151,6 +154,7 @@ func (t *ExceptionTrap) Renderer(err error, req *cakehttp.ServerRequest) Excepti
 			Templates: cfg.Templates,
 			Debug:     cfg.Debug,
 			Stdout:    cfg.Stdout,
+			ForceJSON: cfg.ForceJSON,
 		})
 	}
 	stderr := cfg.Stderr

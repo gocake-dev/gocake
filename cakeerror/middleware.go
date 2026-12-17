@@ -130,9 +130,11 @@ type Middleware struct {
 }
 
 // NewMiddleware returns the error page middleware. It panics when Templates,
-// Trap, and RendererFactory are all nil: a start-up programming error.
+// Trap, and RendererFactory are all nil and RenderJSON is false: a start-up
+// programming error. When RenderJSON is true, Templates may be nil for pure
+// headless JSON API applications.
 func NewMiddleware(config Config) *Middleware {
-	if config.Templates == nil && config.Trap == nil && config.RendererFactory == nil {
+	if config.Templates == nil && config.Trap == nil && config.RendererFactory == nil && !config.RenderJSON {
 		panic("cakeerror: NewMiddleware without Templates")
 	}
 	logger := config.Logger
@@ -178,6 +180,7 @@ func (m *Middleware) exceptionTrap() *ExceptionTrap {
 	return NewExceptionTrap(ExceptionTrapConfig{
 		RendererFactory:   m.rendererFactory,
 		DefaultWeb:        true,
+		ForceJSON:         m.renderJSON && m.templates == nil,
 		Templates:         m.templates,
 		Logger:            m.errorLogger,
 		Log:               m.log,
