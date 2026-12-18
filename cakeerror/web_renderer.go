@@ -19,6 +19,7 @@ import (
 	"github.com/gocake-dev/gocake/controller"
 	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/utility"
+	"github.com/gocake-dev/gocake/validation"
 	"github.com/gocake-dev/gocake/view"
 )
 
@@ -337,6 +338,16 @@ func (r *WebExceptionRenderer) Render(ctx context.Context) (*RenderOutput, error
 		if r.request != nil {
 			if reqID := cakehttp.RequestID(r.request.Context()); reqID != "" {
 				payload["request_id"] = reqID
+			}
+		}
+		// A client error that carries validation errors (a
+		// validation.FailedError, an unhandled orm.PersistenceFailedError)
+		// lists them by field, as the scaffold's 422 does.
+		if code >= 400 && code < 500 {
+			if carrier, ok := errors.AsType[validation.ErrorsCarrier](r.err); ok {
+				if errs := carrier.ValidationErrors(); len(errs) > 0 {
+					payload["errors"] = errs
+				}
 			}
 		}
 		if debug {
