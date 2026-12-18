@@ -17,7 +17,10 @@ const (
 	DefaultTable = "gocake_realtime_events"
 
 	// MigrationVersion is the timestamp version of CreateRealtimeEventsTable.
-	MigrationVersion int64 = 20260102000000
+	// It is distinct from the versions of the other packages' migrations
+	// (authentication.TokenMigrationVersion, jobs.CronLocksMigrationVersion),
+	// so that one migrations.Source can hold them all.
+	MigrationVersion int64 = 20260102000200
 )
 
 // CreateRealtimeEventsTable creates the gocake_realtime_events table and its
@@ -27,7 +30,13 @@ type CreateRealtimeEventsTable struct {
 }
 
 // Change defines the reversible schema creation for gocake_realtime_events.
+//
+// The table is left alone when it exists already: the migration had another
+// version once, under which a database may have applied it.
 func (m *CreateRealtimeEventsTable) Change(ctx context.Context) error {
+	if exists, err := m.HasTable(ctx, DefaultTable); m.IsMigratingUp() && (err != nil || exists) {
+		return err
+	}
 	tbl := buildRealtimeEventsTable(m.Adapter(), DefaultTable, m.Table)
 	return tbl.Create(ctx)
 }

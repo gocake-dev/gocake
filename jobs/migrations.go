@@ -13,7 +13,10 @@ const (
 	MigrationVersion int64 = 20260101000000
 
 	// CronLocksMigrationVersion is the timestamp version of CreateCronLocksTable.
-	CronLocksMigrationVersion int64 = 20260102000000
+	// It is distinct from the versions of the other packages' migrations
+	// (authentication.TokenMigrationVersion, realtime.MigrationVersion), so
+	// that one migrations.Source can hold them all.
+	CronLocksMigrationVersion int64 = 20260102000100
 )
 
 // CreateJobsTable creates the gocake_jobs table and its indexes across SQLite,
@@ -35,7 +38,13 @@ type CreateCronLocksTable struct {
 }
 
 // Change defines the reversible schema creation for gocake_cron_locks.
+//
+// The table is left alone when it exists already: the migration had another
+// version once, under which a database may have applied it.
 func (m *CreateCronLocksTable) Change(ctx context.Context) error {
+	if exists, err := m.HasTable(ctx, DefaultCronLocksTable); m.IsMigratingUp() && (err != nil || exists) {
+		return err
+	}
 	tbl := buildCronLocksTable(m.Adapter(), DefaultCronLocksTable, m.Table)
 	return tbl.Create(ctx)
 }
