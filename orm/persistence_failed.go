@@ -3,6 +3,7 @@ package orm
 import (
 	"cmp"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -76,6 +77,17 @@ func (e *PersistenceFailedError) ValidationErrors() validation.Errors {
 		return tracker.Errors()
 	}
 	return nil
+}
+
+// StatusCode makes an unhandled save failure a client error when the
+// entity has validation errors: 422 Unprocessable Entity, which the JSON
+// error renderer answers with the field errors. A failure without them
+// (a listener that stopped the save) stays a server error.
+func (e *PersistenceFailedError) StatusCode() int {
+	if len(e.ValidationErrors()) > 0 {
+		return http.StatusUnprocessableEntity
+	}
+	return http.StatusInternalServerError
 }
 
 // HasRule reports whether field on e.Entity failed the named validation or

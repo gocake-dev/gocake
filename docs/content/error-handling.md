@@ -50,6 +50,20 @@ func RenderErrorResponse(err error, req *cakehttp.ServerRequest, debug bool) (*c
 }
 ```
 
+In a JSON response (a client that asks for JSON, or `RenderJSON: true`
+in a headless API) the body holds `message`, `url`, `code` and the
+request id. A client error that carries validation errors also lists
+them by field under `errors`, in the shape the scaffold's own 422
+response has, so a client shows field errors the same way whichever
+action refused its input. Two errors carry them
+(`validation.ErrorsCarrier`): a `*validation.FailedError`, which a
+controller or model method returns for input it validated itself
+(`validation.NewFailedError(errs)`, or `validation.NewFieldError(field,
+rule, message)` for one field) and which is answered 422; and an
+`*orm.PersistenceFailedError` nothing handled, which is a 422 when the
+entity has validation errors and stays a 500 otherwise. A server error
+never lists field errors.
+
 ## Masking secrets in debug output
 
 `Debugger` masks keys like `password`, `salt`, and `token` by default and
