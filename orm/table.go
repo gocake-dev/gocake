@@ -1031,9 +1031,13 @@ func (q *Query[E]) selectQuery(ctx context.Context) (*database.SelectQuery, []se
 // Model.beforeFind is dispatched first, the first time the query runs.
 // The query keeps the result (SelectQuery::_results): a second All
 // returns the same slice without reading the database, until a builder
-// method or ClearResult drops it.
+// method or ClearResult drops it. A query that finds nothing returns an
+// empty slice, not nil, so that the result encodes as the JSON list [].
 func (q *Query[E]) All(ctx context.Context) ([]E, error) {
 	out, _, err := q.run(ctx)
+	if err == nil && out == nil {
+		out = []E{}
+	}
 	return out, err
 }
 
