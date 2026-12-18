@@ -12,7 +12,7 @@ PostgreSQL, and MySQL/MariaDB.
 
 | Feature | API |
 |---|---|
-| Schema & migrations | `jobs.EnsureSchema`, `jobs.Migrations`, `jobs.MigrationSource`, `jobs.CreateCronLocksTable` |
+| Schema & migrations | `jobs.EnsureSchema`, `jobs.Migrations`, `jobs.MigrationSource`, `jobs.RegisterMigrations`, `jobs.CreateCronLocksTable` |
 | Typed handler registry | `jobs.NewRegistry`, `jobs.Register[P]`, `Has`, `Kinds` |
 | Enqueueing & transactions | `jobs.NewQueue`, `Queue.Enqueue`, `Queue.EnqueueTx`, `database.Connection.Transactional` |
 | Enqueue options | `WithQueue`, `WithPriority`, `WithMaxAttempts`, `WithDelay`, `WithRunAt`, `WithUniqueKey` |
@@ -20,6 +20,12 @@ PostgreSQL, and MySQL/MariaDB.
 | Declarative cron scheduler | `jobs.NewScheduler`, `Scheduler.Schedule`, `Tick`, `Run`, `WithTimezone`, `WithCronQueue`, `WithCronUniqueKey` |
 | CLI commands | `jobs.AddCommands` (`jobs work`, `jobs status`, `jobs retry-dead`) |
 | Embedded & test helpers | `jobs.RunEmbedded`, `jobs.RunAllPending` |
+
+An application that keeps one migration source registers the job tables
+in it with `jobs.RegisterMigrations(src)`, beside
+`authentication.RegisterTokenMigrations` and
+`realtime.RegisterMigrations`: the versions of the packages' migrations
+are distinct, so one source holds them all.
 
 ## Registering handlers, enqueueing, and processing jobs
 
@@ -163,6 +169,19 @@ func RunEmbeddedWorker(ctx context.Context, conn *database.Connection, reg *jobs
 		jobs.WithConcurrency(4),
 		jobs.WithPollInterval(500*time.Millisecond),
 	)
+}
+```
+
+To have `cake server` (and `cake dev`) run them, implement
+`command.BackgroundRunner` on the application. The server command calls
+`RunBackground` in its own goroutine, cancels its context when the server
+stops, and waits for it to return, so in-flight jobs drain. An error it returns
+while the server runs stops the server and fails the command:
+
+```go
+// RunBackground runs the job worker beside the HTTP server of `cake server`.
+func (a *Application) RunBackground(ctx context.Context) error {
+	return jobs.RunEmbedded(ctx, a.conn, a.jobs, nil, jobs.WithPollInterval(time.Second))
 }
 ```
 

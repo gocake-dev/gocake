@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -32,6 +33,18 @@ type ServerCommand struct {
 	// Logger receives server errors; a text logger on standard error when
 	// nil.
 	Logger *slog.Logger
+}
+
+// BackgroundRunner is implemented by an application that runs services
+// beside its HTTP server: a jobs worker and cron scheduler
+// (jobs.RunEmbedded), a mail queue, a cache warmer. `cake server` (and so
+// `cake dev`) calls RunBackground once, in its own goroutine, before the
+// server starts to listen. Its context is cancelled when the server
+// stops, and the command waits for RunBackground to return before it
+// exits, so in-flight work drains. RunBackground returning an error while
+// the server runs stops the server and fails the command.
+type BackgroundRunner interface {
+	RunBackground(ctx context.Context) error
 }
 
 // NewServerCommand returns the command for app.
@@ -82,13 +95,45 @@ func (c *ServerCommand) Execute(ctx context.Context, args *console.Arguments, io
 		io.Warning("Security salt is not set; set SECURITY_SALT or call utility.LoadOrCreateDevSalt(\"tmp/security-salt\") in Bootstrap. When running multiple apps on localhost, give each a distinct CsrfConfig.CookieName.")
 	}
 	server := cakehttp.NewServer(c.app, config, logger) //nolint:contextcheck // NewServer dispatches startup Server.buildMiddleware before serving requests
-	err = server.ListenAndServe(ctx, net.JoinHostPort(host, strconv.Itoa(port)), func(addr net.Addr) {
+	serveCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	background := runBackground(serveCtx, stop, c.app)
+	err = server.ListenAndServe(serveCtx, net.JoinHostPort(host, strconv.Itoa(port)), func(addr net.Addr) {
 		io.Out(fmt.Sprintf("gocake server is running at http://%s/", addr))
 		io.Out("You can exit with <info>`CTRL-C`</info>")
 	})
+	stop()
+	if bgErr := <-background; bgErr != nil {
+		io.Error(fmt.Sprintf("Background services: %s", bgErr))
+		return console.CodeError, nil
+	}
 	if err != nil {
 		io.Error(err.Error())
 		return console.CodeError, nil
 	}
 	return console.CodeSuccess, nil
+}
+
+// runBackground starts app's RunBackground, when app is a
+// BackgroundRunner, and returns the channel its result arrives on (a nil
+// result at once for any other app). An error from RunBackground calls
+// stop, which ends the server; the end of ctx alone is not an error.
+func runBackground(ctx context.Context, stop context.CancelFunc, app cakehttp.Application) <-chan error {
+	done := make(chan error, 1)
+	runner, ok := app.(BackgroundRunner)
+	if !ok {
+		done <- nil
+		return done
+	}
+	go func() {
+		err := runner.RunBackground(ctx)
+		if err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			err = nil
+		}
+		if err != nil {
+			stop()
+		}
+		done <- err
+	}()
+	return done
 }
