@@ -96,6 +96,17 @@ func TestJobsSamples(t *testing.T) {
 		t.Fatalf("RunEmbeddedWorker err = %v", err)
 	}
 
+	appCtx, cancelApp := context.WithCancel(ctx)
+	appErr := make(chan error, 1)
+	go func() {
+		appErr <- (&Application{conn: conn, jobs: reg}).RunBackground(appCtx)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	cancelApp()
+	if err := <-appErr; err != nil {
+		t.Fatalf("Application.RunBackground err = %v", err)
+	}
+
 	if extra, err := DrainPendingInTest(ctx, conn, reg); err != nil || extra != 0 {
 		t.Fatalf("DrainPendingInTest = (%d, %v), want (0, nil)", extra, err)
 	}

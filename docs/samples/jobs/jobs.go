@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/command"
 	"github.com/gocake-dev/gocake/console"
 	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/jobs"
@@ -104,3 +106,17 @@ func RunEmbeddedWorker(ctx context.Context, conn *database.Connection, reg *jobs
 func DrainPendingInTest(ctx context.Context, conn *database.Connection, reg *jobs.Registry) (int, error) {
 	return jobs.RunAllPending(ctx, conn, reg, jobs.WithWorkerQueues("default", "mailers"))
 }
+
+// Application is an application whose `cake server` runs the job worker.
+type Application struct {
+	cakehttp.BaseApplication
+	conn *database.Connection
+	jobs *jobs.Registry
+}
+
+// RunBackground runs the job worker beside the HTTP server of `cake server`.
+func (a *Application) RunBackground(ctx context.Context) error {
+	return jobs.RunEmbedded(ctx, a.conn, a.jobs, nil, jobs.WithPollInterval(time.Second))
+}
+
+var _ command.BackgroundRunner = (*Application)(nil)

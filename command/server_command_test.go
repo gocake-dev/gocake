@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -128,5 +129,92 @@ func TestServerCommandInvalidInput(t *testing.T) {
 		if code != console.CodeError || err != nil || !strings.Contains(strings.Join(errOut.Messages(), "\n"), c.want) {
 			t.Errorf("%v: code %d, err %v, output %v", c.args, code, err, errOut.Messages())
 		}
+	}
+}
+
+// backgroundApp is a helloApp with background services: run reports what
+// RunBackground saw, and fail makes it return an error at once.
+type backgroundApp struct {
+	helloApp
+	fail    error
+	started chan struct{}
+	stopped chan struct{}
+}
+
+func (a *backgroundApp) RunBackground(ctx context.Context) error {
+	close(a.started)
+	if a.fail != nil {
+		return a.fail
+	}
+	<-ctx.Done()
+	close(a.stopped)
+	return ctx.Err()
+}
+
+// An application that is a BackgroundRunner has RunBackground called
+// beside the server; the command cancels it when the server stops and
+// waits for it, and the end of the context is not a failure.
+func TestServerCommandRunsBackgroundServices(t *testing.T) {
+	app := &backgroundApp{started: make(chan struct{}), stopped: make(chan struct{})}
+	cmd := NewServerCommand(app)
+	cmd.LookupEnv = func(string) (string, bool) { return "", false }
+	cmd.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	out := &syncOutput{StubOutput: consoletest.NewStubOutput()}
+	cio := console.NewConsoleIo(out, consoletest.NewStubOutput(), consoletest.NewStubInput())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() {
+		code, _ := console.RunCommand(ctx, cmd, []string{"-H", "127.0.0.1", "-p", "0"}, cio)
+		done <- code
+	}()
+	select {
+	case <-app.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunBackground was not called")
+	}
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.text(), "running at") && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case <-app.stopped:
+		t.Fatal("background services stopped while the server runs")
+	default:
+	}
+	cancel()
+	select {
+	case code := <-done:
+		if code != console.CodeSuccess {
+			t.Errorf("exit code = %d", code)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the server did not stop")
+	}
+	select {
+	case <-app.stopped:
+	default:
+		t.Error("the command returned before the background services stopped")
+	}
+}
+
+// An error from RunBackground stops the server and fails the command.
+func TestServerCommandBackgroundFailureStopsServer(t *testing.T) {
+	app := &backgroundApp{fail: errors.New("queue is down"), started: make(chan struct{}), stopped: make(chan struct{})}
+	cmd := NewServerCommand(app)
+	cmd.LookupEnv = func(string) (string, bool) { return "", false }
+	cmd.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	errOut := consoletest.NewStubOutput()
+	cio := console.NewConsoleIo(&syncOutput{StubOutput: consoletest.NewStubOutput()}, errOut, consoletest.NewStubInput())
+	done := make(chan int, 1)
+	go func() {
+		code, _ := console.RunCommand(context.Background(), cmd, []string{"-H", "127.0.0.1", "-p", "0"}, cio)
+		done <- code
+	}()
+	select {
+	case code := <-done:
+		if code != console.CodeError || !strings.Contains(strings.Join(errOut.Messages(), "\n"), "Background services: queue is down") {
+			t.Errorf("code %d, output %v", code, errOut.Messages())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the server did not stop after the background failure")
 	}
 }
