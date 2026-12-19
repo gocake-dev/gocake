@@ -142,7 +142,7 @@ const (
 )
 
 // RequireAction returns a controller middleware (for use with
-// controller.BaseController.AddMiddleware + controller.MiddlewareOnly) that
+// controller.BaseController.Middleware + controller.MiddlewareOnly) that
 // declaratively enforces permKey before the action executes. It returns 401
 // (authentication.ErrUnauthenticated) when unauthenticated and 403
 // (*ForbiddenError) when denied, and attaches the resolved scope and optional

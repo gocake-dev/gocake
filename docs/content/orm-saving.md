@@ -74,7 +74,9 @@ For existing entities loaded from the database, `Table.Save` also compares
 the struct's current column values against the snapshot captured on hydration
 (or on the previous `Save`), so direct Go field assignments persist without
 needing an explicit `SetDirty` call (while `SetDirty(field, false)` still opts
-a column out):
+a column out). `orm.Original` and `orm.ExtractOriginalChanged` consult that same
+snapshot, so hooks and domain code see the previous database value even for
+plain struct field mutations:
 
 ```go
 // PublishArticle loads an existing article, mutates a Go field directly, and
@@ -86,6 +88,22 @@ func PublishArticle(ctx context.Context, articles *orm.Table[Article], id int) (
 	}
 	article.Published = true
 	if _, err := articles.Save(ctx, article); err != nil {
+		return nil, err
+	}
+	return article, nil
+}
+```
+
+When inserting a hand-built struct literal into `NOT NULL` columns without a
+database default, pass `orm.WriteZero(cols...)` (or call `entity.SetDirty(col, true)`)
+to force zero values (`0`, `""`, `false`) to be included in the `INSERT`:
+
+```go
+// CreateDraftArticle inserts a hand-built Article while explicitly writing
+// zero-valued columns into NOT NULL columns that have no database default.
+func CreateDraftArticle(ctx context.Context, articles *orm.Table[Article], authorID int) (*Article, error) {
+	article := &Article{AuthorID: authorID, Title: "", Published: false}
+	if err := articles.SaveOrFail(ctx, article, orm.WriteZero("title", "published")); err != nil {
 		return nil, err
 	}
 	return article, nil

@@ -94,3 +94,13 @@ func AddHealthChecks(queue *cakehttp.MiddlewareQueue, pingDB func(context.Contex
 		},
 	}))
 }
+
+// NewHTTPSOnlySDKClient builds an SSRF-guarded *http.Client for third-party
+// SDKs: only public HTTPS endpoints on port 443 are permitted, proxies are
+// disabled, and redirects are blocked.
+func NewHTTPSOnlySDKClient() *http.Client {
+	policy := client.DefaultEgressPolicy()
+	policy.AllowedSchemes = []string{"https"}
+	policy.AllowedPorts = []int{443}
+	return client.NewSafeHTTPClient(policy, client.WithResponseHeaderTimeout(30*time.Second))
+}

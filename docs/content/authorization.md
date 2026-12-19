@@ -100,3 +100,40 @@ managing multi-role applications and plugins:
   `scaffold.Scaffold[E].Authorize` and `scaffold.Scaffold[E].ScopeQuery` to
   enforce role checks and `all` vs `own` record scoping by `ownerField` in two
   declarative lines.
+- **`BindScaffold` & `RequireAction`**: Wire `ScopeQuery`, `Authorize`, and
+  server-owned `ownerField` stamping on `add` onto a `*scaffold.Scaffold[E]` in
+  one call (`authorization.BindScaffold`), and protect custom controller actions
+  declaratively via `c.Middleware(authorization.RequireAction(policy, "perm"), controller.MiddlewareOnly("..."))`
+  (reading the resolved scope via `authorization.RequestScope` / `RequestOwnerInt`):
+
+```go
+// DocumentsAPIController embeds *scaffold.Scaffold[Document] bound to RBAC
+// via authorization.BindScaffold and guards custom actions with RequireAction.
+type DocumentsAPIController struct {
+	authentication.RequireAuthController
+	*scaffold.Scaffold[Document]
+}
+
+// NewDocumentsAPIController binds RBAC scoping, entity authorization, and
+// owner_id stamping onto a headless scaffold controller in one call.
+func NewDocumentsAPIController(docs *orm.Table[Document], policy *authorization.RolePermissionPolicy) *DocumentsAPIController {
+	s := scaffold.NewAPI(docs)
+	authorization.BindScaffold(s, policy, "documents", "owner_id")
+	c := &DocumentsAPIController{Scaffold: s}
+	c.Middleware(authorization.RequireAction(policy, "documents.view"), controller.MiddlewareOnly("Summary"))
+	return c
+}
+
+// Summary reuses ScopedFind for a custom RBAC-scoped collection endpoint.
+func (c *DocumentsAPIController) Summary(ctx context.Context) error {
+	q, err := c.ScopedFind(ctx, c)
+	if err != nil {
+		return err
+	}
+	rows, err := q.All(ctx)
+	if err != nil {
+		return err
+	}
+	return c.RespondJSON(200, map[string]any{"count": len(rows), "owner": authorization.RequestOwnerInt(c.Request())})
+}
+```

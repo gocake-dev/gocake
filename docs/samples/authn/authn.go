@@ -137,3 +137,12 @@ func SetupAccountFlows(
 	flows.RegisterEmailJob(reg)
 	return store, flows, nil
 }
+
+// NewHeadlessJWTFlow configures HS256 access tokens, rotating hashed refresh
+// tokens, instant token_version logout, and optional per-user API keys.
+func NewHeadlessJWTFlow(users *orm.Table[User], secret []byte) *authentication.JWTFlow[User] {
+	return authentication.NewJWTFlow(users, authentication.JWTFlowConfig{
+		Secret:        secret,
+		EnableAPIKeys: true,
+	})
+}

@@ -25,7 +25,7 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
    - `go run ./cmd/cake inspect --json` (full plugins, hooks, routes, collisions, controllers, `*scaffold.Scaffold[E]` config, applied/pending migrations) or `go run ./cmd/cake inspect --summary` (<1,500 tokens).
    - `go run ./cmd/cake routes` and `go run ./cmd/cake routes check /path` to verify route matching and collisions.
 2. **Scaffold greenfield apps & schema-driven artifacts**:
-   - New app: `go run github.com/gocake-dev/gocake/cmd/gocake new <app>` (creates `application.go`, `cmd/cake/main.go`, `config/routes.go`, `migrations/`, `model/`, `controller/`, `templates/`, `AGENTS.md`).
+   - New app: `go run github.com/gocake-dev/gocake/cmd/gocake new [--api] <app>` (`--api` creates a template-free headless JSON API with `cakeerror.Config{RenderJSON: true}` and `scaffold.NewAPI`).
    - Standard artifacts: `go run ./cmd/cake bake <model|controller|template|migration|all|command|middleware|component|helper|behavior|form> [Name]` (or `go run github.com/gocake-dev/gocake/cmd/bake --dsn <url> ...`).
 3. **Run isolated local dev**:
    - `go run ./cmd/cake dev`: hot-reloads `.go`/`.html`/`.tmpl`/`.css`/`.js`, auto-selects free port from `8765`, writes `tmp/dev-server.json`, and isolates `DATABASE_URL` (`tmp/dev-<slug>.sqlite`), `tmp/security-salt` (`utility.LoadOrCreateDevSalt`), and cookies (`GOCAKE_DEV_COOKIE_SUFFIX` + `cakehttp.DevCsrfConfig`).
@@ -42,16 +42,17 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
 
 | Need | Canonical GoCake Primitive | Doc Slice |
 |---|---|---|
-| HTML + JSON CRUD controller | `*scaffold.Scaffold[E]` (`scaffold.New`, `scaffold.NewAPI`) | `llms-scaffold.txt` |
-| Typed form/JSON input | `req.DataString`, `DataInt`, `DataBool`, `DataIntSlice`, `ParamInt` | `llms-scaffold.txt` |
-| ORM table, query, dirty tracking | `*orm.Table[E]`, `Find().Contain().ForUpdate()`, `Save`, `Transactional` | `llms-orm.txt` |
+| HTML + JSON CRUD controller | `*scaffold.Scaffold[E]` (`scaffold.New`, `scaffold.NewAPI`, `ScopedFind`, `LoadAuthorized`) | `llms-scaffold.txt` |
+| Typed form/JSON input & responses | `cakehttp.BindJSON[T]`, `BaseController.WantsJSON`/`RespondJSON`/`RespondJSONError`, `req.DataString`/`ParamInt` | `llms-scaffold.txt` |
+| ORM table, query, dirty tracking | `*orm.Table[E]`, `Find().Contain().ForUpdate()`, `Save(..., orm.WriteZero(...))`, `Transactional`, `GetForUpdate` | `llms-orm.txt` |
 | Schema migrations | `migrations.BaseMigration` + `Change(ctx)` + `migrations.NewSource()` | `llms-orm.txt` |
-| Split Web + API auth | `authentication.NewPrefixRouterProvider`, `NewWebProvider`, `NewBearerProvider` | `llms-auth.txt` |
+| Split Web + API / headless JWT auth | `authentication.NewJWTFlow[U]`, `NewPrefixRouterProvider`, `NewWebProvider`, `NewBearerProvider` | `llms-auth.txt` |
 | OAuth2 + PKCE & account link | `NewOAuth2Client`, `NewOAuth2Authenticator`, `NewSQLAccountLinker`, `CreateUserIdentities` | `llms-auth.txt` |
 | Hashed tokens & recovery flows | `NewTokenStore`, `CreateAuthTokens`, `RegisterTokenCleanupJob`, `NewFlowService` | `llms-auth.txt` |
-| RBAC / resource policies | `authorization.Policy`, `NewMapResolver`, `NewOrmResolver`, `DefaultUnauthorizedHandler` | `llms-auth.txt` |
+| RBAC / resource policies | `authorization.BindScaffold`, `RequireAction`, `RolePermissionPolicy`, `Policy`, `DefaultUnauthorizedHandler` | `llms-auth.txt` |
+| Outbound HTTP & SSRF egress guard | `client.New(...)`, `client.EgressPolicy` (`AllowedSchemes`, `ValidateURL`), `client.NewSafeHTTPClient` | `llms-scaffold.txt` |
 | Modular vertical slice plugin | `*core.BasePlugin` + `Bootstrap`/`Services`/`Routes`/`Middleware`/`Console`/`Events` | `llms-deploy.txt` |
-| Background jobs & cron | `jobs.NewRegistry`, `jobs.Register`, `NewQueue`, `NewWorker`, `NewScheduler`, `RunEmbedded` | `llms-jobs.txt` |
+| Background jobs, cron & server runner | `jobs.NewRegistry`, `jobs.Register`, `NewQueue`, `NewWorker`, `NewScheduler`, `RunEmbedded`, `command.BackgroundRunner` | `llms-jobs.txt` |
 | Email + async delivery | `mailer.NewResendTransport`/`SendGrid`/`Postmark`/`Memory`, `RegisterJob`, `DeliverLaterTx` | `llms-jobs.txt` |
 | Live SSE & WebSockets | `realtime.NewHub`, `NewMemoryBroker`/`NewPostgresBroker`/`NewDBPollBroker`, `ServeSSE`, `ServeWebSocket` | `llms-realtime.txt` |
 | Health, proxies & deploy | `cakehttp.NewHealthMiddleware`, `ParseTrustedProxies`, `deploy.Check`/`Init`/`Run` | `llms-deploy.txt` |

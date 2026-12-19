@@ -222,3 +222,22 @@ func SetupAccountFlows(
 	return store, flows, nil
 }
 ```
+
+## Headless JWT + Rotating Refresh Token Flow (`NewJWTFlow`)
+
+For pure JSON API backends (such as SPA or mobile clients),
+`authentication.NewJWTFlow[U]` combines HS256 Bearer JWT authentication
+(checking live user state and `token_version` revocation on every request),
+single-use rotating refresh tokens with family replay detection via
+`TokenStore`, and optional revocable per-user API keys (`EnableAPIKeys: true`):
+
+```go
+// NewHeadlessJWTFlow configures HS256 access tokens, rotating hashed refresh
+// tokens, instant token_version logout, and optional per-user API keys.
+func NewHeadlessJWTFlow(users *orm.Table[User], secret []byte) *authentication.JWTFlow[User] {
+	return authentication.NewJWTFlow(users, authentication.JWTFlowConfig{
+		Secret:        secret,
+		EnableAPIKeys: true,
+	})
+}
+```

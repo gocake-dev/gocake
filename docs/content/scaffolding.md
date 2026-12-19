@@ -372,6 +372,12 @@ route extension):
 - `PUT` / `PATCH /{id}` → `200` or `422` JSON
 - `DELETE /{id}` → `200` `{"deleted": true}` or `409` JSON on conflict
 
+Custom actions on a scaffolded controller can reuse the scaffold's `ScopeQuery`
+and `Authorize` configuration without duplicating policy checks via
+`c.ScopedFind(ctx, c)` (collection queries) and `c.LoadAuthorized(ctx, c, action, id)`
+(single-record member actions and sub-resources). Bootstrap a template-free JSON
+API skeleton with `gocake new --api <app>`.
+
 ```go
 // NewTicketsAPI returns a tenant-scoped JSON REST scaffold controller.
 func NewTicketsAPI(tickets *orm.Table[Ticket], onCreate func(*Ticket)) *TicketsController {

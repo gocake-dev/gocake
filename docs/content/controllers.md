@@ -52,3 +52,34 @@ func NewFactory() *controller.Factory {
 Use `controller.NewFormProtectionComponent`, `controller.NewCheckHttpCacheComponent`,
 and `controller.NewErrorController` for form tampering protection, HTTP cache
 validators, and custom error rendering.
+
+## JSON negotiation and typed request decoding
+
+`BaseController` provides `WantsJSON()`, `RespondJSON(status, payload)`, and
+`RespondJSONError(status, message)` (which never collide with an embedded
+`*scaffold.Scaffold[E]`'s `JSON bool` field). Pair them with
+`cakehttp.BindJSON[T]` to decode typed JSON request bodies cleanly:
+
+```go
+// EchoPayload is a typed JSON request payload decoded with cakehttp.BindJSON.
+type EchoPayload struct {
+	Message string `json:"message"`
+}
+
+// Echo negotiates JSON via WantsJSON, decodes a typed JSON body with
+// cakehttp.BindJSON, and responds with RespondJSON / RespondJSONError.
+func (c *GreeterController) Echo(_ context.Context) error {
+	if !c.WantsJSON() {
+		c.Set("greeting", "Echo requires JSON")
+		return nil
+	}
+	in, err := cakehttp.BindJSON[EchoPayload](c.Request(), cakehttp.WithDisallowUnknownFields())
+	if err != nil {
+		return err
+	}
+	if in.Message == "" {
+		return c.RespondJSONError(http.StatusUnprocessableEntity, "message is required")
+	}
+	return c.RespondJSON(http.StatusOK, map[string]string{"echo": in.Message})
+}
+```
