@@ -254,6 +254,11 @@ func (a *HTTPAdapter) Send(ctx context.Context, req *Request, options map[string
 	}
 
 	policy := resolveEgressPolicy(options, a.EgressPolicy)
+	if policy != nil {
+		if err := policy.ValidateURL(req.URIString()); err != nil {
+			return nil, classifyTransportError(req, err)
+		}
+	}
 
 	transport := a.Transport
 	var ownedTransport *http.Transport
