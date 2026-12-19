@@ -9,10 +9,14 @@ import (
 	"github.com/gocake-dev/gocake/authentication"
 	"github.com/gocake-dev/gocake/authorization"
 	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/orm"
+	"github.com/gocake-dev/gocake/scaffold"
 )
 
 // Document is a resource owned by one user.
 type Document struct {
+	orm.Entity
 	ID      int
 	OwnerID int
 	Title   string
@@ -56,4 +60,34 @@ func NewDefaultUnauthorizedMiddleware(resolver authorization.Resolver) *authoriz
 			UnauthorizedHandler: authorization.DefaultUnauthorizedHandler("/login"),
 		},
 	)
+}
+
+// DocumentsAPIController embeds *scaffold.Scaffold[Document] bound to RBAC
+// via authorization.BindScaffold and guards custom actions with RequireAction.
+type DocumentsAPIController struct {
+	authentication.RequireAuthController
+	*scaffold.Scaffold[Document]
+}
+
+// NewDocumentsAPIController binds RBAC scoping, entity authorization, and
+// owner_id stamping onto a headless scaffold controller in one call.
+func NewDocumentsAPIController(docs *orm.Table[Document], policy *authorization.RolePermissionPolicy) *DocumentsAPIController {
+	s := scaffold.NewAPI(docs)
+	authorization.BindScaffold(s, policy, "documents", "owner_id")
+	c := &DocumentsAPIController{Scaffold: s}
+	c.Middleware(authorization.RequireAction(policy, "documents.view"), controller.MiddlewareOnly("Summary"))
+	return c
+}
+
+// Summary reuses ScopedFind for a custom RBAC-scoped collection endpoint.
+func (c *DocumentsAPIController) Summary(ctx context.Context) error {
+	q, err := c.ScopedFind(ctx, c)
+	if err != nil {
+		return err
+	}
+	rows, err := q.All(ctx)
+	if err != nil {
+		return err
+	}
+	return c.RespondJSON(200, map[string]any{"count": len(rows), "owner": authorization.RequestOwnerInt(c.Request())})
 }

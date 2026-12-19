@@ -29,10 +29,9 @@ func (c *BaseController) WantsJSON() bool {
 
 // RespondJSON marshals payload as JSON onto the controller's response with HTTP
 // status code status, sets Content-Type to "application/json; charset=UTF-8",
-// attaches X-Request-ID if present on the request context, and disables HTML
-// auto-rendering. Named RespondJSON (rather than JSON) so controllers embedding
-// both BaseController and *scaffold.Scaffold[E] (which has field JSON bool)
-// never suffer selector collisions or breaking source changes.
+// and disables HTML auto-rendering. Named RespondJSON (rather than JSON) so
+// controllers embedding both BaseController and *scaffold.Scaffold[E] (which
+// has field JSON bool) never suffer selector collisions or breaking source changes.
 //
 // If status is 0, http.StatusOK is used. Status codes outside 200..599 return
 // an error without mutating the response (informational 1xx statuses cannot

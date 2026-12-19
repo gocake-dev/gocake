@@ -126,6 +126,16 @@ func PublishArticle(ctx context.Context, articles *orm.Table[Article], id int) (
 	return article, nil
 }
 
+// CreateDraftArticle inserts a hand-built Article while explicitly writing
+// zero-valued columns into NOT NULL columns that have no database default.
+func CreateDraftArticle(ctx context.Context, articles *orm.Table[Article], authorID int) (*Article, error) {
+	article := &Article{AuthorID: authorID, Title: "", Published: false}
+	if err := articles.SaveOrFail(ctx, article, orm.WriteZero("title", "published")); err != nil {
+		return nil, err
+	}
+	return article, nil
+}
+
 // PublishedWithAuthor queries published articles eager-loading their author and tags.
 func PublishedWithAuthor(ctx context.Context, articles *orm.Table[Article]) ([]Article, error) {
 	return articles.Find().

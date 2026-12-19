@@ -101,3 +101,68 @@ func TestRespondJSON_StatusValidationAndNoContent(t *testing.T) {
 		}
 	}
 }
+
+func TestWantsJSON_RFC9110AndExtensions(t *testing.T) {
+	cases := []struct {
+		name   string
+		accept string
+		ext    string
+		want   bool
+	}{
+		{name: "json accept", accept: "application/json", want: true},
+		{name: "case-insensitive json", accept: "Application/JSON", want: true},
+		{name: "html preferred", accept: "text/html, application/json;q=0.8", want: false},
+		{name: "json preferred over html", accept: "text/html;q=0.5, application/json;q=0.9", want: true},
+		{name: "q=0 refuses json", accept: "application/json;q=0, text/html;q=0.1", want: false},
+		{name: "q=0.000 refuses json", accept: "application/json;q=0.000", want: false},
+		{name: "seq param not q", accept: "application/json;seq=0, text/html;q=0.5", want: true},
+		{name: "xhtml preferred over lower json", accept: "application/xhtml+xml, application/json;q=0.5", want: false},
+		{name: "ext json overrides html accept", accept: "text/html", ext: "json", want: true},
+		{name: "ext html overrides json accept", accept: "application/json", ext: "html", want: false},
+		{name: "ext xml overrides json accept", accept: "application/json", ext: "xml", want: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hr := httptest.NewRequest(http.MethodGet, "/items", nil)
+			if tc.accept != "" {
+				hr.Header.Set("Accept", tc.accept)
+			}
+			req := cakehttp.NewServerRequest(hr)
+			if tc.ext != "" {
+				req = req.WithAttribute(routing.ParamsAttribute, &routing.Params{
+					Controller: "Items",
+					Action:     "index",
+					Ext:        tc.ext,
+				})
+			}
+			var c controller.BaseController
+			c.SetRequest(req)
+			if got := c.WantsJSON(); got != tc.want {
+				t.Fatalf("WantsJSON() = %v, want %v (accept=%q ext=%q)", got, tc.want, tc.accept, tc.ext)
+			}
+		})
+	}
+}
+
+func TestRespondJSONError_RequestIDAndDefaultText(t *testing.T) {
+	hr := httptest.NewRequest(http.MethodGet, "/items", nil)
+	req := cakehttp.NewServerRequest(hr)
+	req = req.WithContext(cakehttp.WithRequestID(req.Context(), "req-err-42"))
+	var c controller.BaseController
+	c.SetRequest(req)
+
+	if err := c.RespondJSONError(http.StatusNotFound, ""); err != nil {
+		t.Fatalf("RespondJSONError: %v", err)
+	}
+	if c.Response().StatusCode() != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", c.Response().StatusCode())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(c.Response().Body(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if body["error"] != "Not Found" || body["request_id"] != "req-err-42" {
+		t.Fatalf("unexpected error payload: %+v", body)
+	}
+}

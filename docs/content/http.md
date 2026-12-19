@@ -128,9 +128,28 @@ test mocking, and built-in SSRF protection via `client.EgressPolicy` /
   link-local, CGNAT, multicast, unspecified, cloud-metadata (`169.254.0.0/16`),
   and IPv4-mapped IPv6 (`::ffff:127.0.0.1`) addresses with `client.ErrEgressBlocked`,
   and dial the validated IP literal directly (preventing DNS rebinding TOCTOU).
-- Supports `AllowedHosts`, `AllowedCIDRs`, `AllowedPorts` (default `[80, 443]`),
-  `BlockRedirects` (blocked by default when a policy is active unless
-  `AllowRedirects: true`), and a custom `Resolver` for deterministic tests.
+- Supports `AllowedSchemes` (default `["http", "https"]`; set `[]string{"https"}`
+  to require HTTPS), `AllowedHosts`, `AllowedCIDRs`, `AllowedPorts` (default
+  `[80, 443]`), `BlockRedirects` (blocked by default when a policy is active
+  unless `AllowRedirects: true`), `ValidateURL`, and a custom `Resolver` for
+  deterministic tests.
+- Use `client.NewSafeHTTPClient(policy, opts...)` when passing a standard-library
+  `*http.Client` to third-party SDKs (such as LLM or webhook SDKs); it disables
+  proxies, dials through `NewSafeDialContext`, validates URLs against
+  `AllowedSchemes`/`AllowedHosts`, and blocks redirects with
+  `client.ErrEgressRedirectBlocked` (wrapped with `client.ErrEgressBlocked`):
+
+```go
+// NewHTTPSOnlySDKClient builds an SSRF-guarded *http.Client for third-party
+// SDKs: only public HTTPS endpoints on port 443 are permitted, proxies are
+// disabled, and redirects are blocked.
+func NewHTTPSOnlySDKClient() *http.Client {
+	policy := client.DefaultEgressPolicy()
+	policy.AllowedSchemes = []string{"https"}
+	policy.AllowedPorts = []int{443}
+	return client.NewSafeHTTPClient(policy, client.WithResponseHeaderTimeout(30*time.Second))
+}
+```
 
 ### CORS and Request-ID middleware (`cakehttp`)
 

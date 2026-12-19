@@ -31,4 +31,16 @@ func TestControllersSamples(t *testing.T) {
 	if !strings.Contains(string(resp.Body()), "<p>Hello, Ada</p>") {
 		t.Fatalf("body = %q", resp.Body())
 	}
+
+	jsonReq := httptest.NewRequest(http.MethodPost, "/greeter/echo", strings.NewReader(`{"message":"hi"}`))
+	jsonReq.Header.Set("Content-Type", "application/json")
+	jsonReq.Header.Set("Accept", "application/json")
+	sr := cakehttp.NewServerRequest(jsonReq).WithAttribute(routing.ParamsAttribute, &routing.Params{
+		Controller: "Greeter",
+		Action:     "echo",
+	})
+	jresp, err := f.Handle(sr)
+	if err != nil || jresp.StatusCode() != http.StatusOK || !strings.Contains(string(jresp.Body()), `"echo":"hi"`) {
+		t.Fatalf("Echo JSON = (%v, %v)", jresp, err)
+	}
 }

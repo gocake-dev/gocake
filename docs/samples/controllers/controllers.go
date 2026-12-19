@@ -3,7 +3,9 @@ package controllers
 
 import (
 	"context"
+	"net/http"
 
+	"github.com/gocake-dev/gocake/cakehttp"
 	"github.com/gocake-dev/gocake/controller"
 )
 
@@ -26,4 +28,26 @@ func NewFactory() *controller.Factory {
 		return &GreeterController{}
 	})
 	return f
+}
+
+// EchoPayload is a typed JSON request payload decoded with cakehttp.BindJSON.
+type EchoPayload struct {
+	Message string `json:"message"`
+}
+
+// Echo negotiates JSON via WantsJSON, decodes a typed JSON body with
+// cakehttp.BindJSON, and responds with RespondJSON / RespondJSONError.
+func (c *GreeterController) Echo(_ context.Context) error {
+	if !c.WantsJSON() {
+		c.Set("greeting", "Echo requires JSON")
+		return nil
+	}
+	in, err := cakehttp.BindJSON[EchoPayload](c.Request(), cakehttp.WithDisallowUnknownFields())
+	if err != nil {
+		return err
+	}
+	if in.Message == "" {
+		return c.RespondJSONError(http.StatusUnprocessableEntity, "message is required")
+	}
+	return c.RespondJSON(http.StatusOK, map[string]string{"echo": in.Message})
 }
