@@ -830,7 +830,7 @@ func (s *TokenStore) ListForUser(ctx context.Context, userID, purpose string) ([
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []*AuthToken
 	for rows.Next() {

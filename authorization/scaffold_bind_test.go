@@ -2,6 +2,7 @@ package authorization_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -61,7 +62,7 @@ func TestBindScaffoldAndCheckActionScope(t *testing.T) {
 		t.Fatal("expected ForbiddenError for missing permission")
 	}
 	unauthReq := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodPost, "/items/1/convert", nil))
-	if _, _, err := authorization.CheckActionScope(context.Background(), unauthReq, policy, "items.convert"); err != authentication.ErrUnauthenticated {
+	if _, _, err := authorization.CheckActionScope(context.Background(), unauthReq, policy, "items.convert"); !errors.Is(err, authentication.ErrUnauthenticated) {
 		t.Fatalf("unauth CheckActionScope err = %v, want ErrUnauthenticated", err)
 	}
 
