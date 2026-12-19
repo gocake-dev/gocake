@@ -51,6 +51,9 @@ type saveOptions struct {
 	// enclosing save (its key was just assigned, so IsNew is already
 	// false); cleared for nested children by child().
 	sourceIsNew bool
+	// writeZero names columns that Save must include even when their Go
+	// fields hold a zero value on a new or hand-built entity.
+	writeZero map[string]bool
 }
 
 // associatedEntry is one entry in an 'associated' option tree, shared by
@@ -163,7 +166,25 @@ func (o *saveOptions) child(entry *saveOptions) *saveOptions {
 	}
 	c.nested = true
 	c.sourceIsNew = false
+	c.writeZero = nil
 	return &c
+}
+
+// WriteZero forces Save / SaveOrFail to include the named columns even when
+// their Go fields hold a zero value (0, "", false) on a new or hand-built
+// entity that has not been marked dirty with SetDirty. Use it when inserting
+// explicit zeros into NOT NULL columns that have no database default.
+func WriteZero(columns ...string) SaveOption {
+	return saveOptionFunc(func(o *saveOptions) {
+		if o.writeZero == nil {
+			o.writeZero = make(map[string]bool, len(columns))
+		}
+		for _, c := range columns {
+			if c != "" {
+				o.writeZero[c] = true
+			}
+		}
+	})
 }
 
 // SaveAssociated names the associations whose entities Save saves,
