@@ -2,6 +2,7 @@ package authentication_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -99,10 +100,10 @@ func TestJWTFlowLifecycleAndRequireAuthController(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
-	if _, err := flow.Refresh(ctx, pair.RefreshToken); err != authentication.ErrInvalidRefreshToken {
+	if _, err := flow.Refresh(ctx, pair.RefreshToken); !errors.Is(err, authentication.ErrInvalidRefreshToken) {
 		t.Fatalf("replayed refresh err = %v, want ErrInvalidRefreshToken", err)
 	}
-	if _, err := flow.Refresh(ctx, pair2.RefreshToken); err != authentication.ErrInvalidRefreshToken {
+	if _, err := flow.Refresh(ctx, pair2.RefreshToken); !errors.Is(err, authentication.ErrInvalidRefreshToken) {
 		t.Fatalf("revoked family refresh err = %v, want ErrInvalidRefreshToken", err)
 	}
 
@@ -121,7 +122,7 @@ func TestJWTFlowLifecycleAndRequireAuthController(t *testing.T) {
 	)
 
 	unauthReq := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "/protected", nil))
-	if _, err := queue.RunContext(ctx, unauthReq, factory); err != authentication.ErrUnauthenticated {
+	if _, err := queue.RunContext(ctx, unauthReq, factory); !errors.Is(err, authentication.ErrUnauthenticated) {
 		t.Fatalf("unauth err = %v, want ErrUnauthenticated", err)
 	}
 
@@ -137,7 +138,7 @@ func TestJWTFlowLifecycleAndRequireAuthController(t *testing.T) {
 	if err := flow.Logout(ctx, u.ID); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
-	if _, err := queue.RunContext(ctx, authReq, factory); err != authentication.ErrUnauthenticated {
+	if _, err := queue.RunContext(ctx, authReq, factory); !errors.Is(err, authentication.ErrUnauthenticated) {
 		t.Fatalf("post-logout err = %v, want ErrUnauthenticated", err)
 	}
 }

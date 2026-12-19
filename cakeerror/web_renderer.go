@@ -335,10 +335,8 @@ func (r *WebExceptionRenderer) Render(ctx context.Context) (*RenderOutput, error
 			"url":     urlTarget,
 			"code":    code,
 		}
-		if r.request != nil {
-			if reqID := cakehttp.RequestID(r.request.Context()); reqID != "" {
-				payload["request_id"] = reqID
-			}
+		if reqID := cakehttp.RequestIDFromRequest(r.request); reqID != "" {
+			payload["request_id"] = reqID
 		}
 		// A client error that carries validation errors (a
 		// validation.FailedError, an unhandled orm.PersistenceFailedError)

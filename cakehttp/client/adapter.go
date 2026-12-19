@@ -199,10 +199,11 @@ func buildTLSConfig(cfg *TransportConfig) (*tls.Config, error) {
 	}
 
 	if !cfg.SSLVerifyPeer || cfg.SSLAllowSelfSigned {
-		tlsCfg.InsecureSkipVerify = true //nolint:gosec // caller explicitly disabled TLS peer verification
+		// Caller explicitly disabled TLS peer verification.
+		tlsCfg.InsecureSkipVerify = true
 	} else if !cfg.SSLVerifyPeerName || !cfg.SSLVerifyHost {
 		// Verify certificate chain without verifying peer hostname.
-		tlsCfg.InsecureSkipVerify = true //nolint:gosec // custom VerifyConnection validates the certificate chain without hostname match
+		tlsCfg.InsecureSkipVerify = true
 		tlsCfg.VerifyConnection = func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 {
 				return errors.New("no peer certificates")

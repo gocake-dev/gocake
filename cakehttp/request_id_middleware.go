@@ -30,6 +30,21 @@ func RequestID(ctx context.Context) string {
 	return id
 }
 
+// RequestIDFromRequest returns the request correlation ID attached to req
+// via DefaultRequestIDAttribute (populated automatically by RequestIDMiddleware,
+// NewServerRequest, and ServerRequest.WithContext), or "" if absent.
+func RequestIDFromRequest(req *ServerRequest) string {
+	if req == nil {
+		return ""
+	}
+	if attr, ok := req.Attribute(DefaultRequestIDAttribute); ok {
+		if id, ok := attr.(string); ok && id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
 // WithRequestID returns a derived context carrying id as its request ID.
 func WithRequestID(ctx context.Context, id string) context.Context {
 	if ctx == nil {

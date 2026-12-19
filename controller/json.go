@@ -88,10 +88,8 @@ func (c *BaseController) RespondJSONError(status int, message string) error {
 		}
 	}
 	payload := map[string]any{"error": message}
-	if c.request != nil {
-		if reqID := cakehttp.RequestID(c.request.Context()); reqID != "" {
-			payload["request_id"] = reqID
-		}
+	if reqID := cakehttp.RequestIDFromRequest(c.request); reqID != "" {
+		payload["request_id"] = reqID
 	}
 	return c.RespondJSON(status, payload)
 }

@@ -52,6 +52,9 @@ func NewServerRequest(r *http.Request) *ServerRequest {
 func newServerRequest(r *http.Request, limits FormLimits) *ServerRequest {
 	req := &ServerRequest{r: r, method: strings.ToUpper(r.Method), originalMethod: r.Method}
 	req.query = parseQuery(r.URL.RawQuery, limits.MaxInputVars)
+	if id := RequestID(r.Context()); id != "" {
+		req = req.WithAttribute(DefaultRequestIDAttribute, id)
+	}
 	return req.WithSession(NewSession(r.Context(), SessionConfig{}, ""))
 }
 
@@ -241,6 +244,9 @@ func (r *ServerRequest) Context() context.Context { return r.r.Context() }
 func (r *ServerRequest) WithContext(ctx context.Context) *ServerRequest {
 	c := *r
 	c.r = r.r.WithContext(ctx)
+	if id := RequestID(ctx); id != "" {
+		return c.WithAttribute(DefaultRequestIDAttribute, id)
+	}
 	return &c
 }
 
