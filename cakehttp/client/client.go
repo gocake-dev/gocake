@@ -565,7 +565,7 @@ func (c *Client) SendContext(ctx context.Context, req *Request, options map[stri
 				adapterPolicy = ha.EgressPolicy
 			}
 			if policy := resolveEgressPolicy(adapterOpts, adapterPolicy); policy != nil && policy.blocksRedirects() {
-				return nil, fmt.Errorf("%w: redirects are blocked by egress policy", ErrEgressBlocked)
+				return nil, fmt.Errorf("%w: %w", ErrEgressBlocked, ErrEgressRedirectBlocked)
 			}
 		}
 		redirects--

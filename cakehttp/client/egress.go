@@ -2,10 +2,13 @@ package client
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,8 +16,12 @@ import (
 )
 
 // ErrEgressBlocked is returned when an outbound HTTP request is denied by an
-// EgressPolicy (blocked IP range, disallowed host/port, or blocked redirect).
+// EgressPolicy (blocked IP range, disallowed scheme/host/port, or blocked redirect).
 var ErrEgressBlocked = errors.New("client: outbound egress blocked")
+
+// ErrEgressRedirectBlocked is wrapped alongside ErrEgressBlocked when an
+// outbound HTTP request attempts to follow a redirect disallowed by an EgressPolicy.
+var ErrEgressRedirectBlocked = errors.New("redirects are blocked by egress policy")
 
 // EgressResolver resolves hostnames to IP addresses for EgressPolicy checks.
 // *net.Resolver satisfies this interface.
@@ -31,6 +38,9 @@ type EgressPolicy struct {
 	// AllowedHosts optionally restricts requests to matching hostnames
 	// (case-insensitive exact match or "*.example.com" wildcard).
 	AllowedHosts []string
+	// AllowedSchemes optionally restricts URL schemes (case-insensitive, for
+	// example []string{"https"}). When empty, both "http" and "https" are allowed.
+	AllowedSchemes []string
 	// AllowedCIDRs optionally permits specific IP prefixes even if they fall
 	// within private/loopback ranges (for example, an internal webhook proxy
 	// or 127.0.0.1/32 in tests).
@@ -67,6 +77,123 @@ func (p EgressPolicy) blocksRedirects() bool {
 		return true
 	}
 	return !p.AllowRedirects
+}
+
+// ValidateURL verifies that rawURL is an absolute URL whose scheme and host
+// satisfy p (AllowedSchemes defaults to ["http", "https"]; AllowedHosts is
+// checked when non-empty). Destination IPs and ports are enforced at dial time
+// by NewSafeDialContext.
+func (p EgressPolicy) ValidateURL(rawURL string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return fmt.Errorf("%w: invalid URL %q", ErrEgressBlocked, rawURL)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	allowed := p.AllowedSchemes
+	if len(allowed) == 0 {
+		allowed = []string{"http", "https"}
+	}
+	schemeOK := false
+	for _, s := range allowed {
+		if strings.EqualFold(strings.TrimSpace(s), scheme) {
+			schemeOK = true
+			break
+		}
+	}
+	if !schemeOK {
+		return fmt.Errorf("%w: scheme %q is not allowed", ErrEgressBlocked, scheme)
+	}
+	if len(p.AllowedHosts) > 0 && !egressHostAllowed(u.Hostname(), p.AllowedHosts) {
+		return fmt.Errorf("%w: host %q is not in AllowedHosts", ErrEgressBlocked, u.Hostname())
+	}
+	return nil
+}
+
+// SafeHTTPClientOption configures the *http.Client returned by NewSafeHTTPClient.
+type SafeHTTPClientOption func(*safeHTTPClientConfig)
+
+type safeHTTPClientConfig struct {
+	timeout               time.Duration
+	responseHeaderTimeout time.Duration
+	tlsConfig             *tls.Config
+}
+
+// WithTimeout sets http.Client.Timeout on a client created by NewSafeHTTPClient.
+func WithTimeout(d time.Duration) SafeHTTPClientOption {
+	return func(c *safeHTTPClientConfig) { c.timeout = d }
+}
+
+// WithResponseHeaderTimeout sets http.Transport.ResponseHeaderTimeout on a
+// client created by NewSafeHTTPClient.
+func WithResponseHeaderTimeout(d time.Duration) SafeHTTPClientOption {
+	return func(c *safeHTTPClientConfig) { c.responseHeaderTimeout = d }
+}
+
+// WithTLSConfig sets http.Transport.TLSClientConfig on a client created by
+// NewSafeHTTPClient.
+func WithTLSConfig(cfg *tls.Config) SafeHTTPClientOption {
+	return func(c *safeHTTPClientConfig) { c.tlsConfig = cfg }
+}
+
+type safeRoundTripper struct {
+	policy EgressPolicy
+	base   *http.Transport
+}
+
+func (rt *safeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, fmt.Errorf("%w: missing request URL", ErrEgressBlocked)
+	}
+	if err := rt.policy.ValidateURL(req.URL.String()); err != nil {
+		return nil, err
+	}
+	return rt.base.RoundTrip(req)
+}
+
+// CloseIdleConnections forwards to the underlying *http.Transport so
+// http.Client.CloseIdleConnections releases idle sockets cleanly.
+func (rt *safeRoundTripper) CloseIdleConnections() {
+	rt.base.CloseIdleConnections()
+}
+
+// NewSafeHTTPClient returns a standard library *http.Client guarded by policy,
+// suitable for passing to third-party SDKs (such as LLM or webhook clients).
+// Every request is validated against policy.ValidateURL, dialed through
+// NewSafeDialContext with proxies disabled, and has redirects blocked unless
+// policy.AllowRedirects is true (and policy.BlockRedirects is false).
+func NewSafeHTTPClient(policy EgressPolicy, opts ...SafeHTTPClientOption) *http.Client {
+	var cfg safeHTTPClientConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	transport := &http.Transport{
+		Proxy:                 nil,
+		DialContext:           NewSafeDialContext(policy),
+		ForceAttemptHTTP2:     true,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: cfg.responseHeaderTimeout,
+		TLSClientConfig:       cfg.tlsConfig,
+	}
+	return &http.Client{
+		Transport: &safeRoundTripper{policy: policy, base: transport},
+		Timeout:   cfg.timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if policy.blocksRedirects() {
+				return fmt.Errorf("%w: %w", ErrEgressBlocked, ErrEgressRedirectBlocked)
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if req.URL == nil {
+				return fmt.Errorf("%w: missing redirect URL", ErrEgressBlocked)
+			}
+			return policy.ValidateURL(req.URL.String())
+		},
+	}
 }
 
 var blockedEgressPrefixes = []netip.Prefix{

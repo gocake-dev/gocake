@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/gocake-dev/gocake/cakehttp/client"
 )
@@ -179,5 +180,93 @@ func TestSafeDialContextDNSResolutionPortsHostsAndCIDRs(t *testing.T) {
 	}
 	if resp2.StatusCode() != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp2.StatusCode())
+	}
+}
+
+func TestEgressPolicyAllowedSchemesAndSafeHTTPClient(t *testing.T) {
+	// ValidateURL checks schemes (default http/https; explicit https-only).
+	strict := client.DefaultEgressPolicy()
+	strict.AllowedSchemes = []string{"https"}
+	if err := strict.ValidateURL("https://api.example.com/v1"); err != nil {
+		t.Fatalf("https should be allowed: %v", err)
+	}
+	if err := strict.ValidateURL("http://api.example.com/v1"); !errors.Is(err, client.ErrEgressBlocked) {
+		t.Fatalf("http under https-only policy err = %v, want ErrEgressBlocked", err)
+	}
+	if err := client.DefaultEgressPolicy().ValidateURL("ftp://files.example.com/a"); !errors.Is(err, client.ErrEgressBlocked) {
+		t.Fatalf("ftp under default policy err = %v, want ErrEgressBlocked", err)
+	}
+
+	// Local test server for NewSafeHTTPClient behavior.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "/final", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte("safe-ok"))
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Default NewSafeHTTPClient blocks loopback.
+	defaultHTTP := client.NewSafeHTTPClient(client.DefaultEgressPolicy())
+	defer defaultHTTP.CloseIdleConnections()
+	if _, err := defaultHTTP.Get(srv.URL + "/ok"); !errors.Is(err, client.ErrEgressBlocked) {
+		t.Fatalf("default SafeHTTPClient loopback err = %v, want ErrEgressBlocked", err)
+	}
+
+	// 2. https-only policy rejects plain http before dialing.
+	httpsOnly := client.EgressPolicy{
+		AllowedSchemes: []string{"https"},
+		AllowedCIDRs:   []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+		AllowedPorts:   []int{port},
+	}
+	httpsClient := client.NewSafeHTTPClient(httpsOnly)
+	defer httpsClient.CloseIdleConnections()
+	if _, err := httpsClient.Get(srv.URL + "/ok"); !errors.Is(err, client.ErrEgressBlocked) {
+		t.Fatalf("https-only SafeHTTPClient on http URL err = %v, want ErrEgressBlocked", err)
+	}
+
+	// 3. Allowed local CIDR + port succeeds, while redirects fail with ErrEgressRedirectBlocked & ErrEgressBlocked.
+	localPolicy := client.EgressPolicy{
+		AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+		AllowedPorts: []int{port},
+	}
+	localHTTP := client.NewSafeHTTPClient(localPolicy, client.WithResponseHeaderTimeout(5*time.Second))
+	defer localHTTP.CloseIdleConnections()
+	resp, err := localHTTP.Get(srv.URL + "/ok")
+	if err != nil {
+		t.Fatalf("allowed SafeHTTPClient request failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	_, err = localHTTP.Get(srv.URL + "/redirect")
+	if !errors.Is(err, client.ErrEgressBlocked) || !errors.Is(err, client.ErrEgressRedirectBlocked) {
+		t.Fatalf("blocked redirect err = %v, want ErrEgressBlocked + ErrEgressRedirectBlocked", err)
+	}
+
+	// 4. AllowRedirects follows the redirect safely.
+	redirPolicy := localPolicy
+	redirPolicy.AllowRedirects = true
+	redirHTTP := client.NewSafeHTTPClient(redirPolicy)
+	defer redirHTTP.CloseIdleConnections()
+	resp2, err := redirHTTP.Get(srv.URL + "/redirect")
+	if err != nil {
+		t.Fatalf("allowed redirect failed: %v", err)
+	}
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("redirect status = %d, want 200", resp2.StatusCode)
 	}
 }
