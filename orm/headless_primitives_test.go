@@ -120,3 +120,96 @@ func TestTableTransactionalGetForUpdateIsNewAndPersistenceHelpers(t *testing.T) 
 		t.Fatalf("expected HasRule(code, _isUnique) = true; errors = %+v", failed.ValidationErrors())
 	}
 }
+
+type zeroStrictItem struct {
+	orm.Entity
+	ID       int    `orm:"id"`
+	Label    string `orm:"label"`
+	Note     string `orm:"note"`
+	Position int    `orm:"position"`
+}
+
+func TestWriteZeroAndOriginalPlainAssignment(t *testing.T) {
+	testdb.Run(t, func(t *testing.T, dialect, dsn string) {
+		connName := "orm_zero_orig_" + dialect + "_" + strings.ReplaceAll(t.Name(), "/", "_")
+		cfg, err := datasource.ParseDSN(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		datasource.Drop(connName)
+		if err := datasource.SetConfig(connName, cfg); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { datasource.Drop(connName) })
+
+		tbl := orm.NewTable[zeroStrictItem](orm.TableConfig{
+			Alias:      "ZeroStrictItems",
+			Table:      "zero_strict_items",
+			Connection: connName,
+		})
+		conn, err := tbl.Connection()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ddl string
+		switch dialect {
+		case "postgres":
+			ddl = `CREATE TABLE zero_strict_items (id SERIAL PRIMARY KEY, label VARCHAR(80) NOT NULL, note VARCHAR(255) NOT NULL, position INT NOT NULL)`
+		case "mysql":
+			ddl = `CREATE TABLE zero_strict_items (id INT AUTO_INCREMENT PRIMARY KEY, label VARCHAR(80) NOT NULL, note VARCHAR(255) NOT NULL, position INT NOT NULL)`
+		default:
+			ddl = `CREATE TABLE zero_strict_items (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, note TEXT NOT NULL, position INTEGER NOT NULL)`
+		}
+		if _, err := conn.Execute(context.Background(), ddl); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx := context.Background()
+
+		// GAP-19: hand-built entity with explicit zero values into NOT NULL columns without defaults.
+		row := &zeroStrictItem{Label: "first", Note: "", Position: 0}
+		if err := tbl.SaveOrFail(ctx, row, orm.WriteZero("note", "position")); err != nil {
+			t.Fatalf("SaveOrFail with WriteZero: %v", err)
+		}
+		loaded, err := tbl.Get(ctx, row.ID)
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if loaded.Label != "first" || loaded.Note != "" || loaded.Position != 0 {
+			t.Fatalf("loaded = %+v, want Label=first Note='' Position=0", loaded)
+		}
+
+		// GAP-21: plain struct field assignment is visible to orm.Original and
+		// orm.ExtractOriginalChanged both before Save and inside OnAfterSave.
+		var afterSaveOrig any
+		tbl.OnAfterSave(func(_ context.Context, _ *event.Event, e *zeroStrictItem, isNew bool) error {
+			if !isNew {
+				afterSaveOrig, _ = orm.Original(e, "label")
+			}
+			return nil
+		})
+
+		loaded.Label = "second"
+		if got, ok := orm.Original(loaded, "label"); !ok || got != "first" {
+			t.Fatalf("Original before Save = (%v, %v), want (first, true)", got, ok)
+		}
+		changed := orm.ExtractOriginalChanged(loaded, []string{"label", "note"})
+		if len(changed) != 1 || changed["label"] != "first" {
+			t.Fatalf("ExtractOriginalChanged before Save = %+v, want {label: first}", changed)
+		}
+
+		if err := tbl.SaveOrFail(ctx, loaded); err != nil {
+			t.Fatalf("SaveOrFail after plain assignment: %v", err)
+		}
+		if afterSaveOrig != "first" {
+			t.Fatalf("Original in OnAfterSave = %v, want first", afterSaveOrig)
+		}
+		// After Save completes, the snapshot updates to the newly saved value.
+		if got, ok := orm.Original(loaded, "label"); !ok || got != "second" {
+			t.Fatalf("Original after Save = (%v, %v), want (second, true)", got, ok)
+		}
+		if len(orm.ExtractOriginalChanged(loaded, []string{"label"})) != 0 {
+			t.Fatalf("expected no changed originals after Save")
+		}
+	})
+}

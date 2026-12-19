@@ -87,21 +87,25 @@ func fieldValue(entity any, field string) (any, bool) {
 	return PropertyValue(entity, field)
 }
 
-// Original returns the value field had before PatchEntity or
-// SetColumnValue first changed it since the entity was read, saved or
-// cleaned, or its current value when it has not changed,
-// Entity::getOriginal. ok is false when the entity has no such field.
+// Original returns the value field had before it was first changed since the
+// entity was read, saved or cleaned, or its current value when it has not
+// changed, Entity::getOriginal. ok is false when the entity has no such field.
 //
-// Go cannot see a plain assignment (`article.Title = "x"`), so only those
-// two record an original; code that assigns a field itself and needs the
-// original sets it with SetColumnValue. Every field of a struct exists
-// from the start, so every field is what CakePHP calls an original
-// field: a hand-built entity's first change records the value it was
-// built with (the zero value when it was not given one). NewEntity
-// records none, as Marshaller::one builds the entity from the data.
+// For stored entities (read from the database or saved), plain Go struct
+// assignments (`article.Title = "x"`) are detected against the snapshot taken
+// on hydration or save, just as PatchEntity and SetColumnValue changes are.
+// For hand-built entities (never read or saved), only PatchEntity and
+// SetColumnValue record an original because no prior database snapshot exists.
 func Original(entity any, field string) (value any, ok bool) {
 	if k, isKeeper := entity.(originalKeeper); isKeeper {
 		if v, has := k.originalOf(field); has {
+			if _, exists := fieldValue(entity, field); exists {
+				return v, true
+			}
+		}
+	}
+	if st, hasSnap := entity.(snapshotTracker); hasSnap && !handBuilt(entity) {
+		if v, has := st.snapshotOf(field); has {
 			if _, exists := fieldValue(entity, field); exists {
 				return v, true
 			}
@@ -176,16 +180,25 @@ func ExtractOriginal(entity any, fields []string) map[string]any {
 }
 
 // ExtractOriginalChanged returns the original values of those named
-// fields that have one and whose current value differs from it,
-// Entity::extractOriginalChanged.
+// fields whose current value differs from their recorded original or
+// hydrated/saved snapshot, Entity::extractOriginalChanged.
 func ExtractOriginalChanged(entity any, fields []string) map[string]any {
 	out := map[string]any{}
-	k, ok := entity.(originalKeeper)
-	if !ok {
+	k, hasKeeper := entity.(originalKeeper)
+	st, hasSnap := entity.(snapshotTracker)
+	useSnap := hasSnap && !handBuilt(entity)
+	if !hasKeeper && !useSnap {
 		return out
 	}
 	for _, f := range fields {
-		original, has := k.originalOf(f)
+		var original any
+		var has bool
+		if hasKeeper {
+			original, has = k.originalOf(f)
+		}
+		if !has && useSnap {
+			original, has = st.snapshotOf(f)
+		}
 		if !has {
 			continue
 		}

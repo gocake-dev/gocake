@@ -771,7 +771,7 @@ func (t *Table[E]) saveWithNew(ctx context.Context, e *E, o *saveOptions) (bool,
 	if !isNew {
 		syncSnapshotDirty(e, fields)
 	}
-	if !isNew && !t.anyDirty(e, fields) {
+	if !isNew && !t.anyDirty(e, fields, o) {
 		return true, isNew, nil
 	}
 	// The key is kept to be put back when an insert fails inside a
@@ -896,7 +896,7 @@ func (t *Table[E]) processSave(ctx context.Context, e *E, fields []field, isNew 
 	if !isNew {
 		syncSnapshotDirty(e, fields)
 	}
-	if err := t.write(ctx, e, fields, isNew); err != nil {
+	if err := t.write(ctx, e, fields, isNew, o); err != nil {
 		return err
 	}
 	if err := t.saveAssociations(ctx, e, false, isNew, o); err != nil && (o.isAtomic() || !errors.Is(err, errSaveAborted)) {
@@ -907,9 +907,12 @@ func (t *Table[E]) processSave(ctx context.Context, e *E, fields []field, isNew 
 }
 
 // anyDirty reports whether e has anything to save, Entity::isDirty():
-// a dirty column or property, or, for an entity built in code, a non-zero
-// column besides the key.
-func (t *Table[E]) anyDirty(e *E, fields []field) bool {
+// a dirty column or property, an explicit WriteZero column, or, for an
+// entity built in code, a non-zero column besides the key.
+func (t *Table[E]) anyDirty(e *E, fields []field, o *saveOptions) bool {
+	if len(o.writeZero) > 0 {
+		return true
+	}
 	d, ok := any(e).(DirtyTracker)
 	if !ok || len(d.Dirty()) > 0 {
 		return true
@@ -1037,7 +1040,7 @@ func (t *Table[E]) saveIsNew(ctx context.Context, e *E, checkExisting bool) (boo
 // write inserts or updates e's row with its dirty columns (columnDirty),
 // Table::_insert and Table::_update. An update with no dirty column runs
 // no query; an insert with none aborts the save, as _insert returns false.
-func (t *Table[E]) write(ctx context.Context, e *E, fields []field, isNew bool) error {
+func (t *Table[E]) write(ctx context.Context, e *E, fields []field, isNew bool, o *saveOptions) error {
 	conn, err := t.Connection()
 	if err != nil {
 		return err
@@ -1056,7 +1059,7 @@ func (t *Table[E]) write(ctx context.Context, e *E, fields []field, isNew bool) 
 			continue
 		}
 		fv := v.FieldByIndex(f.index)
-		if !columnDirty(e, fv, f.column, isNew) {
+		if !o.writeZero[f.column] && !columnDirty(e, fv, f.column, isNew) {
 			continue
 		}
 		value, err := columnValue(fv)
