@@ -162,7 +162,7 @@ func TestHelloMigratesAndServesTheNotes(t *testing.T) {
 	}
 
 	run("migrations", "rollback")
-	if out := run("migrations", "status"); !strings.Contains(out, "down  20260101000000  CreateNotes") {
+	if out := run("migrations", "status"); !strings.Contains(out, "down  20260201000000  CreateNotes") {
 		t.Fatalf("status after rollback said:\n%s", out)
 	}
 }

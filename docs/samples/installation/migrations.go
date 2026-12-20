@@ -19,5 +19,5 @@ func (m *CreateNotes) Change(ctx context.Context) error {
 
 // Migrations lists the migrations of the application by version.
 func Migrations() *migrations.Source {
-	return migrations.NewSource().Add(20260101000000, &CreateNotes{})
+	return migrations.NewSource().Add(20260201000000, &CreateNotes{})
 }

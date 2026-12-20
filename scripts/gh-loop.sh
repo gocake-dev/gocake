@@ -23,9 +23,15 @@
 #                   remove local issue/<N>-* branches).
 #
 # Environment:
-#   GOCAKE_AGENT_CMD        Agent runner command (default: claude; supports agy or custom cmd)
-#   RALPH_MODEL             Model override passed to agent runner
-#   RALPH_EFFORT            Effort override passed to agent runner
+#   GOCAKE_AGENT_CMD        Agent runner executable (required unless --dry-run; no default).
+#                           It runs in the worktree, reads the prompt on stdin, and writes
+#                           its transcript to stdout. It must enforce the sandbox policy in
+#                           $GOCAKE_SANDBOX_SETTINGS and may honor $GOCAKE_AGENT_MODE
+#                           (code|review|audit), $GOCAKE_AGENT_MODEL, $GOCAKE_AGENT_EFFORT,
+#                           $GOCAKE_AGENT_TOOLS, and $GOCAKE_AGENT_TIMEOUT (seconds).
+#   RALPH_MODEL             Model override exported to the runner as GOCAKE_AGENT_MODEL
+#   RALPH_EFFORT            Effort override exported to the runner as GOCAKE_AGENT_EFFORT
+#   RALPH_TOOLS             Tool allowlist exported to the runner as GOCAKE_AGENT_TOOLS
 #   RALPH_MAX_COST_USD      Cumulative cost budget cap in USD (exit 2 when reached)
 #   RALPH_ITER_TIMEOUT      Timeout in seconds per agent run (default: 3600)
 #   RALPH_MAX_RETRIES       Verification cycles before escalating to needs-human (default: 3)
@@ -45,7 +51,7 @@ fi
 
 WORKTREE_BASE="${GOCAKE_WORKTREE_DIR:-$REPO_ROOT/.worktrees}"
 ROOT_STATE="$REPO_ROOT/.ralph"
-AGENT_CMD="${GOCAKE_AGENT_CMD:-${RALPH_RUNNER:-claude}}"
+AGENT_CMD="${GOCAKE_AGENT_CMD:-${RALPH_RUNNER:-}}"
 MODEL="${RALPH_MODEL:-}"
 EFFORT="${RALPH_EFFORT:-}"
 MAX_COST_USD="${RALPH_MAX_COST_USD:-}"
@@ -53,11 +59,11 @@ ITER_TIMEOUT="${RALPH_ITER_TIMEOUT:-3600}"
 MAX_VERIFY_RETRIES="${RALPH_MAX_RETRIES:-3}"
 MAX_REVIEW_RETRIES="${RALPH_REVIEW_RETRIES:-2}"
 VERIFY_MODE="${GOCAKE_VERIFY_MODE:-full}"
-TOOLS="${RALPH_TOOLS:-Bash,Read,Edit,Write,Grep,Glob,Task,TaskStop,Monitor,SendMessage,ListAgents,ToolSearch}"
+TOOLS="${RALPH_TOOLS:-}"
 DRY_RUN="${GOCAKE_HARNESS_DRY_RUN:-0}"
 
 usage() {
-  sed -n '2,36p' "$SCRIPT_DIR/gh-loop.sh" | sed 's/^# \{0,1\}//'
+  sed -n '2,43p' "$SCRIPT_DIR/gh-loop.sh" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -74,6 +80,16 @@ require_tools() {
   for tool in "$@"; do
     command -v "$tool" > /dev/null 2>&1 || die "missing required tool: $tool"
   done
+}
+
+# require_agent_cmd fails unless a runnable agent command is configured. The
+# harness ships no default runner: point GOCAKE_AGENT_CMD at an executable (or
+# a wrapper script around your coding agent) that honors the contract in the
+# header of this file.
+require_agent_cmd() {
+  [ "$DRY_RUN" != 1 ] || return 0
+  [ -n "$AGENT_CMD" ] || die "GOCAKE_AGENT_CMD is not set: point it at your agent runner executable (see --help), or pass --dry-run"
+  command -v "$AGENT_CMD" > /dev/null 2>&1 || die "agent runner not found or not executable: $AGENT_CMD (GOCAKE_AGENT_CMD)"
 }
 
 TIMEOUT_BIN="$(command -v timeout || command -v gtimeout || true)"
@@ -226,7 +242,6 @@ write_sandbox_settings() {
   if [ "$mode" = "review" ] || [ "$mode" = "audit" ]; then
     jq -n --arg root "$wt" --arg goroot "$goroot" '
       {
-        disableClaudeAiConnectors: true,
         autoMemoryEnabled: false,
         permissions: {
           allow: [
@@ -258,7 +273,6 @@ write_sandbox_settings() {
   jq -n --arg root "$wt" --arg goroot "$goroot" --arg protected "$protected_paths" '
     ($protected | split(" ") | map(select(length > 0))) as $paths
     | {
-        disableClaudeAiConnectors: true,
         autoMemoryEnabled: false,
         permissions: {
           allow: [
@@ -325,7 +339,7 @@ run_agent_in_sandbox() {
 
   if [ "$DRY_RUN" = 1 ]; then
     {
-      printf '[DRY-RUN] agent (%s) cwd=%s settings=%s cmd=%s\n' "$mode" "$wt" "$settings" "$AGENT_CMD"
+      printf '[DRY-RUN] agent (%s) cwd=%s settings=%s cmd=%s\n' "$mode" "$wt" "$settings" "${AGENT_CMD:-<unset>}"
       printf '[DRY-RUN] env: GOCAKE_WORKTREE_ID=%s GOCAKE_TEST_DB_PREFIX=%s PORT=%s TMPDIR=%s\n' \
         "${GOCAKE_WORKTREE_ID:-}" "${GOCAKE_TEST_DB_PREFIX:-}" "${PORT:-}" "${TMPDIR:-}"
     } > "$log_file"
@@ -339,33 +353,14 @@ run_agent_in_sandbox() {
     export ROOT="$wt"
     unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_PAT
     export GH_CONFIG_DIR="$wt/.ralph/no-gh"
-    export ENABLE_CLAUDEAI_MCP_SERVERS=false
-    export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
     export GOCAKE_SANDBOX_SETTINGS="$settings"
     export GOCAKE_AGENT_MODE="$mode"
+    export GOCAKE_AGENT_MODEL="$MODEL"
+    export GOCAKE_AGENT_EFFORT="$EFFORT"
+    export GOCAKE_AGENT_TOOLS="$TOOLS"
+    export GOCAKE_AGENT_TIMEOUT="$ITER_TIMEOUT"
 
-    case "$AGENT_CMD" in
-      claude)
-        local args=(-p --output-format stream-json --verbose
-          --setting-sources project --strict-mcp-config --no-chrome
-          --disable-slash-commands --no-session-persistence
-          --tools "$TOOLS" --settings "$settings"
-          --permission-mode dontAsk --permission-prompts none)
-        [ -n "$MODEL" ] && args+=(--model "$MODEL")
-        [ -n "$EFFORT" ] && args+=(--effort "$EFFORT")
-        with_timeout "$ITER_TIMEOUT" claude "${args[@]}" < "$prompt_file" > "$json_file" 2> "$err_file"
-        ;;
-      agy)
-        local prompt_text agy_args=(--output-format stream-json --dangerously-skip-permissions --disable-slash-commands --print-timeout "${ITER_TIMEOUT}s")
-        prompt_text="$(cat "$prompt_file")"
-        [ -n "$MODEL" ] && agy_args+=(--model "$MODEL")
-        [ -n "$EFFORT" ] && agy_args+=(--effort "$EFFORT")
-        with_timeout "$ITER_TIMEOUT" agy "${agy_args[@]}" -p "$prompt_text" > "$json_file" 2> "$err_file"
-        ;;
-      *)
-        with_timeout "$ITER_TIMEOUT" "$AGENT_CMD" < "$prompt_file" > "$json_file" 2> "$err_file"
-        ;;
-    esac
+    with_timeout "$ITER_TIMEOUT" "$AGENT_CMD" < "$prompt_file" > "$json_file" 2> "$err_file"
   ) || rc=$?
 
   if [ -s "$json_file" ]; then
@@ -445,9 +440,9 @@ build_review_prompt() {
 extract_agent_text() {
   local log_file="$1" extracted=""
   [ -f "$log_file" ] || return 0
-  extracted="$(jq -r 'select(.type == "result") | .result // empty' "$log_file" 2> /dev/null | tail -n 1 || true)"
+  extracted="$(jq -rs '[.[] | select(type == "object" and .type == "result") | .result | select(type == "string" and length > 0)] | last // empty' "$log_file" 2> /dev/null || true)"
   if [ -z "$extracted" ]; then
-    extracted="$(jq -r 'select(.event == "result") | .result.response // empty' "$log_file" 2> /dev/null | tail -n 1 || true)"
+    extracted="$(jq -rs '[.[] | select(type == "object" and .event == "result") | .result.response | select(type == "string" and length > 0)] | last // empty' "$log_file" 2> /dev/null || true)"
   fi
   if [ -n "$extracted" ]; then
     printf '%s\n' "$extracted"
@@ -456,14 +451,31 @@ extract_agent_text() {
   fi
 }
 
-review_has_high_or_med() {
-  local review_out="$1" decoded
+# review_has_findings reports whether the decoded review names a High/Medium
+# finding or an explicit FAIL verdict (something a fix cycle can act on).
+review_has_findings() {
+  local decoded="$1"
+  grep -qE '(\[(HIGH|MEDIUM)\]|^[[:space:]]*VERDICT:[[:space:]]*FAIL)' "$decoded" 2> /dev/null
+}
+
+# review_passed fails closed: the review approves only when the runner exited
+# 0, the output has no High/Medium finding, and it carries exactly one verdict
+# line that reads `VERDICT: PASS`. A crashed or timed-out runner, empty output,
+# or a missing, repeated, or malformed verdict is not a pass.
+review_passed() {
+  local review_out="$1" runner_rc="$2" decoded verdicts
   decoded="${review_out%.log}.txt"
-  extract_agent_text "$review_out" > "$decoded"
-  if grep -qE '(\[(HIGH|MEDIUM)\]|^VERDICT:[[:space:]]*FAIL)' "$decoded" 2> /dev/null; then
-    return 0
+  : > "$decoded"
+  if [ -f "$review_out" ]; then
+    extract_agent_text "$review_out" > "$decoded"
   fi
-  return 1
+  [ "$runner_rc" -eq 0 ] || return 1
+  [ -s "$decoded" ] || return 1
+  if review_has_findings "$decoded"; then
+    return 1
+  fi
+  verdicts="$(grep -E '^[[:space:]]*VERDICT:' "$decoded" 2> /dev/null | tr -d '\r' || true)"
+  [ "$(printf '%s\n' "$verdicts" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')" = "VERDICT: PASS" ]
 }
 
 checkpoint_commit_if_dirty() {
@@ -537,9 +549,7 @@ run_issue() {
   printf '%s' "$issue_num" | grep -qE '^[0-9]+$' || die "run requires a numeric <issue-number>"
 
   require_tools git jq gh go
-  if [ "$DRY_RUN" != 1 ] && [ "$AGENT_CMD" = "claude" ]; then
-    require_tools claude golangci-lint
-  fi
+  require_agent_cmd
 
   check_cost_budget || exit $?
 
@@ -639,7 +649,7 @@ run_issue() {
   checkpoint_commit_if_dirty "$wt" "feat: implement issue #$issue_num"
 
   # Independent adversarial review pass (up to MAX_REVIEW_RETRIES fix cycles).
-  local cycle=0 review_ok=0 review_prompt review_diff review_out fix_prompt
+  local cycle=0 review_ok=0 review_rc=0 review_fail_reason="" review_prompt review_diff review_out fix_prompt
   while [ "$cycle" -le "$MAX_REVIEW_RETRIES" ]; do
     review_prompt="$wt/.ralph/logs/review-${cycle}.prompt.md"
     review_diff="$wt/.ralph/logs/review-${cycle}.diff"
@@ -647,11 +657,21 @@ run_issue() {
 
     build_review_prompt "$wt" "$base_ref" "$review_prompt" "$review_diff"
     log "Issue #$issue_num adversarial review pass (cycle $cycle/$MAX_REVIEW_RETRIES)"
-    run_agent_in_sandbox "$wt" "$wt/.ralph/review-settings.json" "$review_prompt" "$review_out" "review" || true
+    # A stale log from an earlier run must never stand in for this review.
+    rm -f "$review_out" "${review_out%.log}.txt"
+    review_rc=0
+    run_agent_in_sandbox "$wt" "$wt/.ralph/review-settings.json" "$review_prompt" "$review_out" "review" || review_rc=$?
 
-    if ! review_has_high_or_med "$review_out"; then
+    if review_passed "$review_out" "$review_rc"; then
       review_ok=1
       break
+    fi
+
+    if review_has_findings "${review_out%.log}.txt"; then
+      review_fail_reason="High/Medium adversarial review findings remained after $MAX_REVIEW_RETRIES fix cycles"
+    else
+      review_fail_reason="Adversarial review gave no usable verdict (runner exit $review_rc, no single \`VERDICT: PASS\` line)"
+      log "Issue #$issue_num review produced no usable verdict (runner exit $review_rc); not approving"
     fi
 
     if [ "$cycle" -ge "$MAX_REVIEW_RETRIES" ]; then
@@ -659,6 +679,10 @@ run_issue() {
     fi
 
     cycle=$((cycle + 1))
+    if ! review_has_findings "${review_out%.log}.txt"; then
+      # Nothing for a fix cycle to act on: spend the cycle re-running the review.
+      continue
+    fi
     fix_prompt="$wt/.ralph/logs/review-fix-${cycle}.prompt.md"
     {
       printf 'Address every HIGH and MEDIUM finding from the adversarial review below, then re-verify.\n\n'
@@ -677,7 +701,7 @@ run_issue() {
   done
 
   if [ "$review_ok" != 1 ]; then
-    escalate_needs_human "$issue_num" "High/Medium adversarial review findings remained after $MAX_REVIEW_RETRIES fix cycles" "$review_out"
+    escalate_needs_human "$issue_num" "$review_fail_reason" "$review_out"
     exit 1
   fi
 
@@ -863,9 +887,7 @@ run_audit() {
   done
 
   require_tools git jq gh go
-  if [ "$DRY_RUN" != 1 ] && [ "$AGENT_CMD" = "claude" ]; then
-    require_tools claude
-  fi
+  require_agent_cmd
 
   local base_ref audit_wt open_titles findings_json=""
   base_ref="$(resolve_base_ref)"
