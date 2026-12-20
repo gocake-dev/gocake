@@ -45,7 +45,9 @@ black-box tests run on SQLite, MySQL and PostgreSQL:
 
 ## The state of the port
 
-gocake is being built and is not released yet. The request path, the ORM,
+gocake publishes tagged releases (see the
+[releases page](https://github.com/gocake-dev/gocake/releases)) and is still
+before 1.0, so its API can change between minor versions. The request path, the ORM,
 validation, routing, views, authentication, migrations, code generation and
 scaffolding work end to end in the two applications; other CakePHP packages
 are partly ported or still to come. Every part is ported from CakePHP's own
@@ -56,5 +58,6 @@ source and checked against CakePHP's own test suite, case by case.
 GoCake publishes compiled-sample-backed documentation feeds and an official
 agent skill (`skills/gocake/SKILL.md`):
 
-- [`llms.txt`](llms.txt): compact index (under 1,500 tokens) pointing to focused topic slices ([`llms-scaffold.txt`](llms-scaffold.txt), [`llms-orm.txt`](llms-orm.txt), [`llms-auth.txt`](llms-auth.txt), [`llms-jobs.txt`](llms-jobs.txt), [`llms-realtime.txt`](llms-realtime.txt), [`llms-deploy.txt`](llms-deploy.txt)) and [`llms-full.txt`](llms-full.txt).
+- [`llms.txt`](https://gocake-dev.github.io/gocake/llms.txt): compact index (under 1,500 tokens) pointing to focused topic slices ([`llms-scaffold.txt`](https://gocake-dev.github.io/gocake/llms-scaffold.txt), [`llms-orm.txt`](https://gocake-dev.github.io/gocake/llms-orm.txt), [`llms-auth.txt`](https://gocake-dev.github.io/gocake/llms-auth.txt), [`llms-jobs.txt`](https://gocake-dev.github.io/gocake/llms-jobs.txt), [`llms-realtime.txt`](https://gocake-dev.github.io/gocake/llms-realtime.txt), [`llms-deploy.txt`](https://gocake-dev.github.io/gocake/llms-deploy.txt)) and [`llms-full.txt`](https://gocake-dev.github.io/gocake/llms-full.txt).
+- Offline, in a checkout of the framework: `llms.txt` is committed at the repository root, and `hugo -s docs && go run ./scripts/docscheck/main.go llms docs/public` writes every feed to `docs/public/`.
 - `skills/gocake/SKILL.md`: concise workflow (`cake inspect --json`, `gocake new`, `cake dev`, `cake deploy check`), anti-reinvention rules, and canonical primitives.

@@ -2,7 +2,7 @@
 name: gocake
 description: Official GoCake web and JSON API framework skill — anti-reinvention rules, topology-first workflow, idiomatic CRUD scaffolding, ORM, auth/OAuth2/tokens, jobs/cron, mailer, realtime SSE/WebSockets, and zero-lock-in deployment.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
   framework: "github.com/gocake-dev/gocake"
 ---
 
@@ -30,13 +30,16 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
 3. **Run isolated local dev**:
    - `go run ./cmd/cake dev`: hot-reloads `.go`/`.html`/`.tmpl`/`.css`/`.js`, auto-selects free port from `8765`, writes `tmp/dev-server.json`, and isolates `DATABASE_URL` (`tmp/dev-<slug>.sqlite`), `tmp/security-salt` (`utility.LoadOrCreateDevSalt`), and cookies (`GOCAKE_DEV_COOKIE_SUFFIX` + `cakehttp.DevCsrfConfig`).
 4. **Load docs by topic slice (skip `llms-full.txt`)**:
-   - Read `/llms.txt` (<1,500 tokens), then load ONLY the relevant slice:
-     - `/llms-scaffold.txt` — `gocake new`, `scaffold`, `bake`, routing, controllers, views, forms, validation
-     - `/llms-orm.txt` — `orm`, `database`, query builder, associations, behaviors, rules, migrations, pagination
-     - `/llms-auth.txt` — `authentication`, `OAuth2`, `TokenStore`, `FlowService`, `authorization`, CSRF, rate limiting
-     - `/llms-jobs.txt` — `jobs` queue, cron `Scheduler`, `RunEmbedded`, `mailer` HTTP transports & `DeliverLater`
-     - `/llms-realtime.txt` — `realtime.Hub`, Memory/Postgres/DBPoll brokers, SSE, hardened `coder/websocket`
-     - `/llms-deploy.txt` — `deploy check/init/run`, `/healthz` & `/readyz`, `TrustedProxies`, `cake inspect`, `cake dev`
+   - Read `llms.txt` (<1,500 tokens), then load ONLY the relevant slice. Resolve every feed name below against one of:
+     - **Online**: `https://gocake-dev.github.io/gocake/` (e.g. `https://gocake-dev.github.io/gocake/llms.txt`, `https://gocake-dev.github.io/gocake/llms-orm.txt`). Links inside the feeds that start with `/` are relative to that same base.
+     - **Offline (framework checkout)**: `llms.txt` is committed at the repository root; generate the slices with `hugo -s docs && go run ./scripts/docscheck/main.go llms docs/public`, then read `docs/public/llms-*.txt`.
+   - Topic slices:
+     - `llms-scaffold.txt` — `gocake new`, `scaffold`, `bake`, routing, controllers, views, forms, validation
+     - `llms-orm.txt` — `orm`, `database`, query builder, associations, behaviors, rules, migrations, pagination
+     - `llms-auth.txt` — `authentication`, `OAuth2`, `TokenStore`, `FlowService`, `authorization`, CSRF, rate limiting
+     - `llms-jobs.txt` — `jobs` queue, cron `Scheduler`, `RunEmbedded`, `mailer` HTTP transports & `DeliverLater`
+     - `llms-realtime.txt` — `realtime.Hub`, Memory/Postgres/DBPoll brokers, SSE, hardened `coder/websocket`
+     - `llms-deploy.txt` — `deploy check/init/run`, `/healthz` & `/readyz`, `TrustedProxies`, `cake inspect`, `cake dev`
 
 ## Canonical Primitives & Decision Table
 

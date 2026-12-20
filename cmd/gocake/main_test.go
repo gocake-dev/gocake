@@ -56,7 +56,7 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 		"cmd/cake/main.go",
 		"config/routes.go",
 		"migrations/migrations.go",
-		"migrations/20260101000000_create_items.go",
+		"migrations/20260201000000_create_items.go",
 		"model/item.go",
 		"controller/home_controller.go",
 		"controller/items_controller.go",

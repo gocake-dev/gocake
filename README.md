@@ -7,7 +7,7 @@ Modeled on CakePHP 5 — built for minimal boilerplate, type safety, and product
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/gocake-dev/gocake.svg)](https://pkg.go.dev/github.com/gocake-dev/gocake)
 [![Release](https://img.shields.io/github/v/release/gocake-dev/gocake)](https://github.com/gocake-dev/gocake/releases)
-[![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go)](https://go.dev/)
+[![Go Version](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 <br>
@@ -184,7 +184,7 @@ go run github.com/gocake-dev/gocake/cmd/bake --dsn sqlite:///tmp/app.sqlite all 
 
 ## Install & Try an Example in 10 Seconds
 
-Requires **Go 1.26+**.
+Requires **Go 1.27+**.
 
 ```bash
 go get github.com/gocake-dev/gocake@latest

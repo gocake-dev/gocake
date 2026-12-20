@@ -312,6 +312,43 @@ if [ "$mode" = "review" ]; then
   [ -f "$state_dir/rev" ] && n="$(cat "$state_dir/rev")"
   n=$((n + 1))
   printf '%s' "$n" > "$state_dir/rev"
+  case "${MOCK_REVIEW_MODE:-}" in
+    no-verdict)
+      printf 'Looks fine to me.\n'
+      exit 0
+      ;;
+    malformed-verdict)
+      printf 'No High/Medium issues.\nVERDICT: PASSED with notes\n'
+      exit 0
+      ;;
+    two-verdicts)
+      printf 'VERDICT: PASS\nOn reflection:\nVERDICT: PASS\n'
+      exit 0
+      ;;
+    empty)
+      exit 0
+      ;;
+    runner-fails)
+      printf 'No High/Medium issues.\nVERDICT: PASS\n'
+      exit 3
+      ;;
+    json-type-high-pass)
+      printf '{"type":"result","result":"[HIGH] unresolved issue\\nVERDICT: PASS"}\n'
+      exit 0
+      ;;
+    json-event-high-pass)
+      printf '{"event":"result","result":{"response":"[HIGH] unresolved issue\\nVERDICT: PASS"}}\n'
+      exit 0
+      ;;
+    json-type-two-verdicts)
+      printf '{"type":"result","result":"VERDICT: PASS\\nVERDICT: PASS"}\n'
+      exit 0
+      ;;
+    json-event-contradictory)
+      printf '{"event":"result","result":{"response":"VERDICT: FAIL\\nVERDICT: PASS"}}\n'
+      exit 0
+      ;;
+  esac
   if [ "$n" -eq 1 ]; then
     printf '[HIGH] Missing query context check\nVERDICT: FAIL\n'
   else
@@ -370,6 +407,35 @@ else
   fail "expected 2 adversarial review passes, got $(cat "$TEST_TMP/agent-state-ok/rev" 2>/dev/null || echo 0)"
 fi
 (cd "$TEST_TMP/repo" && ./scripts/gh-loop.sh teardown 10 --delete-branch)
+
+# The review gate fails closed: a runner failure or a missing, malformed, or
+# repeated verdict never opens a PR, and the issue goes to status:needs-human.
+for review_mode in no-verdict malformed-verdict two-verdicts empty runner-fails json-type-high-pass json-event-high-pass json-type-two-verdicts json-event-contradictory; do
+  mkdir -p "$TEST_TMP/agent-state-$review_mode"
+  : > "$MOCK_GH_LOG"
+  set +e
+  (
+    cd "$TEST_TMP/repo" &&
+      PATH="$TEST_TMP/bin:$PATH" \
+      MOCK_AGENT_STATE="$TEST_TMP/agent-state-$review_mode" \
+      MOCK_REVIEW_MODE="$review_mode" \
+      MOCK_VERIFY_RC=0 \
+      GOCAKE_HARNESS_DRY_RUN=0 \
+      GOCAKE_AGENT_CMD="$TEST_TMP/bin/mock-agent" \
+      ./scripts/gh-loop.sh run 10 > /dev/null 2>&1
+  )
+  closed_rc=$?
+  set -e
+  gh_calls="$(cat "$MOCK_GH_LOG")"
+  if [ "$closed_rc" -ne 0 ]; then
+    pass "review gate ($review_mode) fails the run"
+  else
+    fail "review gate ($review_mode) let the run succeed"
+  fi
+  assert_not_contains "$gh_calls" "pr create" "review gate ($review_mode) opens no PR"
+  assert_contains "$gh_calls" "--add-label status:needs-human" "review gate ($review_mode) escalates to status:needs-human"
+  (cd "$TEST_TMP/repo" && ./scripts/gh-loop.sh teardown 10 --delete-branch)
+done
 
 echo "==> 6. Testing audit --dry-run formatting"
 cat > "$TEST_TMP/audit.json" << 'EOF'
