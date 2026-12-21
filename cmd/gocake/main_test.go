@@ -189,10 +189,16 @@ func assertAgentWorkflow(t *testing.T, agents string) {
 		"before searching module-cache source",
 		"s.Writes",
 		"read-only",
+		// The Authorize example denies by default.
+		"authentication.IdentityFromRequest(c.(*ItemsController).Request()) == nil",
+		`cakehttp.NewHTTPError(http.StatusUnauthorized, "authentication required")`,
 	} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("AGENTS.md missing %q", want)
 		}
+	}
+	if strings.Contains(agents, "return nil // or an error") {
+		t.Errorf("the Authorize example of AGENTS.md allows every caller")
 	}
 	if len(agents) > 4000 {
 		t.Errorf("AGENTS.md is %d bytes, want at most 4000 (about 1,000 tokens)", len(agents))

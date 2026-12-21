@@ -45,7 +45,9 @@ func renderTSTypes(report InspectReport) string {
 			tsMember("has_next", false, "boolean"),
 		),
 		"export type "+schemaValidationNode+" =\n  | string\n  | "+schemaValidationNode+"[]\n  | { [key: string]: "+schemaValidationNode+" };\n",
-		tsInterface(schemaValidationErrors, tsMember("errors", false, "Record<string, "+schemaValidationNode+">")),
+		// An index signature, not Record<string, ...>: an entity named
+		// Record declares an interface that would shadow the utility type.
+		tsInterface(schemaValidationErrors, tsMember("errors", false, "{ [key: string]: "+schemaValidationNode+" }")),
 	)
 	return strings.Join(decls, "\n")
 }
@@ -84,18 +86,21 @@ func (m *contractModel) tsEntity(name string, fields []controller.ScaffoldFieldM
 }
 
 // tsInput declares an add or edit request: every accepted key, optional.
+// It is the request's shape, not the response's: a pointer field takes
+// null, and a belongsToMany its IDs, or null for none, nested or flat.
 func (m *contractModel) tsInput(name string, res *contractResource, keys []string) string {
 	var members []string
-	for _, key := range keys {
+	for _, key := range res.inputKeys(keys) {
 		typ := "unknown"
-		if f, ok := res.field(key); ok {
-			if f.Kind == "association" {
-				typ = "{ _ids: (number | string)[] }"
-			} else {
-				typ = m.tsShape(f.Shape)
-			}
+		switch {
+		case key.nestedIDs:
+			typ = "{ _ids: (number | string)[] | null }"
+		case key.flatIDs:
+			typ = "(number | string)[] | null"
+		case key.ok:
+			typ = m.tsShape(inputShape(key.field))
 		}
-		members = append(members, tsMember(key, true, typ))
+		members = append(members, tsMember(key.name, true, typ))
 	}
 	return tsInterface(name, members...)
 }

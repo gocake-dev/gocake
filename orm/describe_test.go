@@ -1,7 +1,9 @@
 package orm_test
 
 import (
+	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -99,5 +101,82 @@ func TestDescribeFieldsRejectsNonStruct(t *testing.T) {
 	}
 	if _, err := orm.DescribeFieldsOf(nil); err == nil {
 		t.Fatal("DescribeFieldsOf(nil) returned no error")
+	}
+}
+
+type describeHiddenAudit struct {
+	CreatedBy int `json:"created_by"`
+}
+
+type describeNestedAudit struct {
+	Approved time.Time `json:"approved"`
+	Reviewer string    `orm:"-" json:"reviewer"`
+}
+
+type describeEmbedding struct {
+	orm.Entity
+	ID                  int `json:"id"`
+	describeHiddenAudit `json:"-"`
+	describeNestedAudit `json:"audit,omitempty"`
+	describeAudit       `json:",omitempty"`
+	Owner               *describeTag `json:"-"`
+}
+
+// encoding/json decides what an embedded struct's fields are in the JSON,
+// whatever the ORM flattens: a struct tagged "-" hides them, a named one
+// nests them, and one without a name promotes them.
+func TestDescribeFieldsFollowsEmbeddedJSONTags(t *testing.T) {
+	got, err := orm.DescribeFields[describeEmbedding]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		name, column string
+		kind         orm.FieldKind
+		json         string
+		omit         bool
+	}
+	want := []row{
+		{"ID", "id", orm.FieldColumn, "id", false},
+		// Hidden with its embedded struct, though the ORM maps the column.
+		{"CreatedBy", "created_by", orm.FieldColumn, "", false},
+		// One nested object, then its fields, which are not top-level keys.
+		{"describeNestedAudit", "", orm.FieldEmbedded, "audit", true},
+		{"Approved", "approved", orm.FieldColumn, "", false},
+		{"Reviewer", "", orm.FieldUnmapped, "", false},
+		// Promoted: the embedded field's tag has options but no name.
+		{"Created", "created", orm.FieldColumn, "created", false},
+		{"Modified", "modified", orm.FieldColumn, "modified", true},
+		{"Owner", "owner", orm.FieldAssociation, "", false},
+	}
+	var rows []row
+	for _, g := range got {
+		rows = append(rows, row{g.Name, g.Column, g.Kind, g.JSONName, g.OmitEmpty})
+	}
+	if !slices.Equal(rows, want) {
+		t.Fatalf("DescribeFields =\n  %+v, want\n  %+v", rows, want)
+	}
+	if got[2].Type != reflect.TypeFor[describeNestedAudit]() {
+		t.Errorf("the nested object's type = %s", got[2].Type)
+	}
+
+	// The description is the JSON encoding/json writes.
+	raw, err := json.Marshal(describeEmbedding{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range got {
+		if _, serialized := keys[g.JSONName]; g.JSONName != "" && !g.OmitEmpty && !serialized {
+			t.Errorf("%s is described as the key %q, which the JSON %s lacks", g.Name, g.JSONName, raw)
+		}
+	}
+	for key := range keys {
+		if !slices.ContainsFunc(got, func(g orm.FieldDescription) bool { return g.JSONName == key }) {
+			t.Errorf("the JSON key %q of %s is not described", key, raw)
+		}
 	}
 }

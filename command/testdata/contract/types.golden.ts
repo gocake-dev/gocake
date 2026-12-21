@@ -65,6 +65,7 @@ export interface Note {
   item_id: number;
   body: string;
   pinned: boolean | null;
+  rating?: number;
   item?: Item;
   tags: ContractTag[] | null;
 }
@@ -72,15 +73,19 @@ export interface Note {
 export interface NoteCreate {
   body?: string;
   pinned?: boolean | null;
+  rating?: number | null;
   item_id?: number;
-  tags?: { _ids: (number | string)[] };
+  tags?: { _ids: (number | string)[] | null };
+  tag_ids?: (number | string)[] | null;
 }
 
 export interface NoteUpdate {
   body?: string;
   pinned?: boolean | null;
+  rating?: number | null;
   item_id?: number;
-  tags?: { _ids: (number | string)[] };
+  tags?: { _ids: (number | string)[] | null };
+  tag_ids?: (number | string)[] | null;
 }
 
 export interface NoteResponse {
@@ -113,5 +118,5 @@ export type ValidationNode =
   | { [key: string]: ValidationNode };
 
 export interface ValidationErrors {
-  errors: Record<string, ValidationNode>;
+  errors: { [key: string]: ValidationNode };
 }

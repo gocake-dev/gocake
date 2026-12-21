@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/build"
+	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -72,6 +74,38 @@ type livePackage struct {
 	funcs  map[string]*ast.FuncDecl // "Name" or "Recv.Name"
 	types  map[string]*ast.TypeSpec
 	values map[string]token.Token // CONST or VAR
+
+	// What the type check of the package reads, and its result once a
+	// listed constant or variable asks for its type.
+	importPath string
+	fset       *token.FileSet
+	files      []*ast.File
+	checked    *types.Package
+	checkErr   error
+}
+
+// valueType is the type of the package's constant or variable name, as
+// the compiler has it: declared, inferred from the initializer, or
+// repeated from the constant above. Types of other packages are printed
+// with the package's name ("controller.Controller").
+func (p *livePackage) valueType(name string) (string, error) {
+	if p.checked == nil && p.checkErr == nil {
+		conf := types.Config{Importer: importer.ForCompiler(p.fset, "source", nil)}
+		p.checked, p.checkErr = conf.Check(p.importPath, p.fset, p.files, nil)
+	}
+	if p.checkErr != nil {
+		return "", fmt.Errorf("the package does not type-check: %w", p.checkErr)
+	}
+	obj := p.checked.Scope().Lookup(name)
+	if obj == nil {
+		return "", fmt.Errorf("the package declares no %s", name)
+	}
+	return types.TypeString(obj.Type(), func(other *types.Package) string {
+		if other == p.checked {
+			return ""
+		}
+		return other.Name()
+	}), nil
 }
 
 var livePackages = map[string]*livePackage{}
@@ -90,8 +124,11 @@ func loadLivePackage(t *testing.T, importPath string) *livePackage {
 	if err != nil {
 		t.Fatalf("package %s: %v", importPath, err)
 	}
-	p := &livePackage{funcs: map[string]*ast.FuncDecl{}, types: map[string]*ast.TypeSpec{}, values: map[string]token.Token{}}
 	fset := token.NewFileSet()
+	p := &livePackage{
+		funcs: map[string]*ast.FuncDecl{}, types: map[string]*ast.TypeSpec{}, values: map[string]token.Token{},
+		importPath: importPath, fset: fset,
+	}
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
@@ -100,6 +137,10 @@ func loadLivePackage(t *testing.T, importPath string) *livePackage {
 		file, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
+		}
+		// The type check reads the files this platform builds.
+		if match, err := build.Default.MatchFile(dir, name); err == nil && match {
+			p.files = append(p.files, file)
 		}
 		for _, decl := range file.Decls {
 			switch d := decl.(type) {
@@ -206,11 +247,23 @@ func checkDecl(pkg *livePackage, decl string) error {
 	if kind, rest, ok := strings.Cut(decl, " "); ok && (kind == "const" || kind == "var") {
 		want := map[string]token.Token{"const": token.CONST, "var": token.VAR}[kind]
 		names := strings.Split(rest, ", ")
-		// The last name may be followed by the type.
-		names[len(names)-1], _, _ = strings.Cut(names[len(names)-1], " ")
+		// The last name may be followed by the type, which is then the type
+		// of every name, declared or inferred.
+		var listedType string
+		names[len(names)-1], listedType, _ = strings.Cut(names[len(names)-1], " ")
 		for _, name := range names {
 			if got, ok := pkg.values[name]; !ok || got != want {
 				return fmt.Errorf("the package declares no %s %s", kind, name)
+			}
+			if listedType == "" {
+				continue
+			}
+			got, err := pkg.valueType(name)
+			if err != nil {
+				return err
+			}
+			if got != listedType {
+				return fmt.Errorf("%s %s is %s, the source has %s", kind, name, listedType, got)
 			}
 		}
 		return nil
@@ -330,6 +383,7 @@ func TestCapabilitySignaturesMatchSource(t *testing.T) {
 func TestCapabilityVerifierDetectsDrift(t *testing.T) {
 	pkg := loadLivePackage(t, capabilityModule+"/orm")
 	scaffoldPkg := loadLivePackage(t, capabilityModule+"/scaffold")
+	clientPkg := loadLivePackage(t, capabilityModule+"/cakehttp/client")
 	for _, c := range []struct {
 		pkg  *livePackage
 		decl string
@@ -347,13 +401,34 @@ func TestCapabilityVerifierDetectsDrift(t *testing.T) {
 		{scaffoldPkg, "type Scaffold[E any] struct {\n\tNoSuchField bool\n}"},
 		{scaffoldPkg, "type Scaffold[E any] struct {\n\tAuthorize func(context.Context, controller.Controller, *E) error\n}"},
 		{scaffoldPkg, "const AllowAdd, AllowEverything WriteActions"},
+		// A constant or variable of another type than the listed one: the
+		// declared type, the one a constant repeats, and the inferred ones.
+		{scaffoldPkg, "const AllowAdd WriteActions2"},
+		{scaffoldPkg, "const AllowAdd, AllowEdit int"},
+		{scaffoldPkg, "const AllowAdd, AllowEdit, AllowDelete, AllowAllWrites bool"},
+		{scaffoldPkg, "const AllowAllWrites int"},
+		{scaffoldPkg, "var ErrNilScope string"},
+		{scaffoldPkg, "var ErrNilScope *error"},
+		{clientPkg, "var ErrEgressBlocked string"},
+		{clientPkg, "const ErrEgressBlocked error"},
 	} {
 		if err := checkDecl(c.pkg, c.decl); err == nil {
 			t.Errorf("drifted declaration accepted: %s", c.decl)
 		}
 	}
-	if err := checkDecl(pkg, "func WriteZero(columns ...string) SaveOption"); err != nil {
-		t.Errorf("live declaration refused: %v", err)
+	for _, c := range []struct {
+		pkg  *livePackage
+		decl string
+	}{
+		{pkg, "func WriteZero(columns ...string) SaveOption"},
+		{scaffoldPkg, "const AllowAdd, AllowEdit, AllowDelete, AllowAllWrites WriteActions"},
+		{scaffoldPkg, "const AllowAdd, AllowEdit"},
+		{scaffoldPkg, "var ErrNilScope error"},
+		{clientPkg, "var ErrEgressBlocked error"},
+	} {
+		if err := checkDecl(c.pkg, c.decl); err != nil {
+			t.Errorf("live declaration refused: %s: %v", c.decl, err)
+		}
 	}
 }
 

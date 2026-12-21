@@ -84,8 +84,9 @@ type ScaffoldTypeMetadata struct {
 	Nullable bool `json:"nullable,omitempty"`
 	// Items is the shape of an array's elements.
 	Items *ScaffoldTypeMetadata `json:"items,omitempty"`
-	// Entity is the Go type of a nested entity, the GoType of the scaffold's
-	// own entity or of one of its ScaffoldMetadata.Entities.
+	// Entity identifies the type of a nested entity: the EntityKey of the
+	// scaffold's own entity or the Key of one of its
+	// ScaffoldMetadata.Entities.
 	Entity string `json:"entity,omitempty"`
 }
 
@@ -100,14 +101,20 @@ type ScaffoldFieldMetadata struct {
 	JSON string `json:"json,omitempty"`
 	// GoType is the field's Go type.
 	GoType string `json:"goType"`
-	// Kind is "column", "virtual", "association" or "unmapped".
+	// Kind is "column", "virtual", "association", "unmapped" or "embedded"
+	// (an embedded struct the JSON nests as one object).
 	Kind string `json:"kind"`
 	// Nullable reports that the serialized value may be null.
 	Nullable bool `json:"nullable,omitempty"`
+	// InputNullable reports that a write request may send null for the
+	// field. A pointer takes null even when omitempty keeps it out of the
+	// responses.
+	InputNullable bool `json:"inputNullable,omitempty"`
 	// OmitEmpty reports that the key is left out of the JSON when the value
 	// is empty (the omitempty or omitzero option).
 	OmitEmpty bool `json:"omitEmpty,omitempty"`
-	// Writable reports that an add or edit request may set the field.
+	// Writable reports that the request of an add or edit the scaffold
+	// serves may set the field.
 	Writable bool `json:"writable,omitempty"`
 	// Shape is the JSON shape of the value.
 	Shape ScaffoldTypeMetadata `json:"shape"`
@@ -118,9 +125,12 @@ type ScaffoldFieldMetadata struct {
 type ScaffoldEntityMetadata struct {
 	// Name is the type's name, capitalized.
 	Name string `json:"name"`
-	// GoType is the entity's Go type, what a ScaffoldTypeMetadata.Entity
-	// refers to.
+	// GoType is the entity's Go type as it is displayed ("model.Item"). Two
+	// packages may each have a type of that name.
 	GoType string `json:"goType"`
+	// Key identifies the type: its package path and name, type arguments
+	// included. It is what a ScaffoldTypeMetadata.Entity refers to.
+	Key string `json:"key"`
 	// CustomJSON reports that the type marshals itself, so that Fields do
 	// not describe its JSON.
 	CustomJSON bool                    `json:"customJSON,omitempty"`
@@ -134,13 +144,19 @@ type ScaffoldAssociationMetadata struct {
 	Type       string `json:"type"`
 	Property   string `json:"property"`
 	ForeignKey string `json:"foreignKey,omitempty"`
-	// Target is the associated table's alias, Entity its entity's Go type.
-	Target string `json:"target,omitempty"`
-	Entity string `json:"entity,omitempty"`
+	// Target is the associated table's alias, Entity its entity's Go type
+	// as it is displayed and EntityKey the key that identifies the type.
+	Target    string `json:"target,omitempty"`
+	Entity    string `json:"entity,omitempty"`
+	EntityKey string `json:"entityKey,omitempty"`
 	// Readable reports that the read pages may load the association
-	// (ReadAssociations); Writable that a write request may set it.
+	// (ReadAssociations); Writable that the request of an add or edit the
+	// scaffold serves may set it.
 	Readable bool `json:"readable,omitempty"`
 	Writable bool `json:"writable,omitempty"`
+	// FlatIDsKey is the flat request key a writable belongsToMany also
+	// takes its list of IDs under ("tag_ids" for the property "tags").
+	FlatIDsKey string `json:"flatIDsKey,omitempty"`
 }
 
 // ScaffoldMetadata describes a scaffolded controller's declarative configuration
@@ -160,37 +176,50 @@ type ScaffoldMetadata struct {
 	ExcludeFields         []string                 `json:"excludeFields,omitempty"`
 	Prefixes              map[string]string        `json:"prefixes,omitempty"`
 	HasScopeQuery         bool                     `json:"hasScopeQuery,omitempty"`
+	HasScopeMember        bool                     `json:"hasScopeMember,omitempty"`
 	HasAuthorize          bool                     `json:"hasAuthorize,omitempty"`
 	HasBeforeMarshal      bool                     `json:"hasBeforeMarshal,omitempty"`
 	HasAfterSave          bool                     `json:"hasAfterSave,omitempty"`
 	HasAssociationOptions bool                     `json:"hasAssociationOptions,omitempty"`
 
 	// EntityName is the singular name of the scaffolded entity ("Item" for
-	// the table Items), EntityType its Go type.
+	// the table Items), EntityType its Go type as it is displayed
+	// ("model.Item") and EntityKey the key that identifies the type: its
+	// package path and name, type arguments included.
 	EntityName string `json:"entityName,omitempty"`
 	EntityType string `json:"entityType,omitempty"`
+	EntityKey  string `json:"entityKey,omitempty"`
 	// EntityCustomJSON reports that the entity marshals itself, so that
 	// Fields do not describe its JSON.
 	EntityCustomJSON bool `json:"entityCustomJSON,omitempty"`
 	// Fields are the entity's fields in declaration order; Entities the
-	// other entity types its JSON can nest, by Go type.
+	// other entity types its JSON can nest, by key.
 	Fields   []ScaffoldFieldMetadata  `json:"fields,omitempty"`
 	Entities []ScaffoldEntityMetadata `json:"entities,omitempty"`
 	// Associations are the table's associations, by alias.
 	Associations []ScaffoldAssociationMetadata `json:"associations,omitempty"`
 	// EffectiveAddFields and EffectiveEditFields are the request keys an add
 	// and an edit accept: the configured allowlist without the primary key,
-	// timestamps, hidden and excluded fields.
+	// timestamps, hidden and excluded fields and the fields the entity's
+	// Accessible closes. They are empty for an action the scaffold does not
+	// serve (see WritableActions).
 	EffectiveAddFields  []string `json:"effectiveAddFields,omitempty"`
 	EffectiveEditFields []string `json:"effectiveEditFields,omitempty"`
 	// Writes are the write actions the scaffold's Writes names;
-	// WritableActions those its whole write policy serves.
-	Writes            []string `json:"writes,omitempty"`
-	WritableActions   []string `json:"writableActions,omitempty"`
-	AllowPublicWrites bool     `json:"allowPublicWrites,omitempty"`
-	ReadAssociations  []string `json:"readAssociations,omitempty"`
-	DeleteNoContent   bool     `json:"deleteNoContent,omitempty"`
-	StrictJSON        bool     `json:"strictJSON,omitempty"`
+	// WritableActions those it really serves: named by Writes, with
+	// Authorize or AllowPublicWrites, and for add and edit with at least one
+	// effective field and the AssociationOptions every association the
+	// fields write requires.
+	Writes          []string `json:"writes,omitempty"`
+	WritableActions []string `json:"writableActions,omitempty"`
+	// MissingAssociationOptions are the aliases of the associations the
+	// field allowlist of an otherwise enabled add or edit writes while the
+	// scaffold has no AssociationOptions: the action answers 403.
+	MissingAssociationOptions []string `json:"missingAssociationOptions,omitempty"`
+	AllowPublicWrites         bool     `json:"allowPublicWrites,omitempty"`
+	ReadAssociations          []string `json:"readAssociations,omitempty"`
+	DeleteNoContent           bool     `json:"deleteNoContent,omitempty"`
+	StrictJSON                bool     `json:"strictJSON,omitempty"`
 	// HasDynamicFields reports that the fields served may differ from the
 	// static description: custom fields are configured, or the controller
 	// has a BeforeScaffold hook.

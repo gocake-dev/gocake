@@ -60,6 +60,7 @@ type contractNote struct {
 	ItemID int           `json:"item_id"`
 	Body   string        `json:"body"`
 	Pinned *bool         `json:"pinned"`
+	Rating *int          `json:"rating,omitempty"`
 	Secret string        `json:"-"`
 	Item   *contractItem `json:"item,omitempty"`
 	Tags   []contractTag `json:"tags"`
@@ -159,7 +160,7 @@ func buildContractApp(connection string) *contractApp {
 		Register("Notes", func() controller.Controller {
 			s := scaffold.NewAPI(notes)
 			s.Writes, s.AllowPublicWrites = scaffold.AllowAllWrites, true
-			s.FormFields = []string{"body", "pinned", "item_id", "tags", "secret"}
+			s.FormFields = []string{"body", "pinned", "rating", "item_id", "tags", "secret"}
 			s.ReadAssociations = []string{"Items", "Tags"}
 			s.AssociationOptions = func(context.Context, controller.Controller, string) ([]view.Option, error) { return nil, nil }
 			return &contractNotesController{Scaffold: s}
@@ -302,7 +303,7 @@ func TestInspectOpenAPIContract(t *testing.T) {
 	want := []string{
 		"AdminItemCreate", "AdminItemListResponse", "AdminItemResponse", "AdminItemUpdate",
 		"Category", "CategoryListResponse", "CategoryResponse",
-		"ContractTag",
+		"ContractTag", "ErrorBody",
 		"Item", "ItemCreate", "ItemListResponse", "ItemResponse", "ItemUpdate",
 		"Note", "NoteCreate", "NoteListResponse", "NoteResponse", "NoteUpdate",
 		"Paging", "ValidationErrors",
@@ -397,6 +398,70 @@ func TestInspectOpenAPIContract(t *testing.T) {
 	if strings.Contains(out, "secret") || strings.Contains(out, "Secret") {
 		t.Error("a hidden field is in the contract")
 	}
+	// Request schemas are the request's shapes: an omitempty pointer is
+	// never null in a response and may be sent as null; a belongsToMany
+	// takes its IDs, or null, nested or under the flat key.
+	property := func(schema, name string) map[string]any {
+		t.Helper()
+		props, _ := doc.Components.Schemas[schema]["properties"].(map[string]any)
+		p, ok := props[name].(map[string]any)
+		if !ok {
+			t.Fatalf("%s has no property %s: %v", schema, name, doc.Components.Schemas[schema])
+		}
+		return p
+	}
+	nullableArray, nullableInt := []any{"array", "null"}, []any{"integer", "null"}
+	for _, schema := range []string{"NoteCreate", "NoteUpdate"} {
+		if got := property(schema, "rating")["type"]; !slices.Equal(got.([]any), nullableInt) {
+			t.Errorf("%s.rating = %v, want a nullable integer", schema, got)
+		}
+		if got := property(schema, "tag_ids")["type"]; !slices.Equal(got.([]any), nullableArray) {
+			t.Errorf("%s.tag_ids = %v, want a nullable array", schema, got)
+		}
+		ids := property(schema, "tags")["properties"].(map[string]any)["_ids"].(map[string]any)
+		if !slices.Equal(ids["type"].([]any), nullableArray) {
+			t.Errorf("%s.tags._ids = %v, want a nullable array", schema, ids)
+		}
+	}
+	if got := property("Note", "rating")["type"]; got != "integer" {
+		t.Errorf("Note.rating = %v, want an integer that is left out, never null", got)
+	}
+	if _, ok := doc.Components.Schemas["Note"]["properties"].(map[string]any)["tag_ids"]; ok {
+		t.Error("the flat request key is in the response schema")
+	}
+
+	// Error responses: the scaffold's own 404 and 409 have the {"error"}
+	// body; an out-of-range page is a 404, a strict write may be a 413.
+	errorRef := "#/components/schemas/ErrorBody"
+	for _, c := range []struct{ path, method, status string }{
+		{"/api/v1/items/{id}", "get", "404"},
+		{"/api/v1/items/{id}", "put", "404"},
+		{"/api/v1/items/{id}", "patch", "404"},
+		{"/api/v1/items/{id}", "delete", "404"},
+		{"/api/v1/items/{id}", "delete", "409"},
+	} {
+		if got := doc.Paths[c.path][c.method].Responses[c.status].Content["application/json"].Schema["$ref"]; got != errorRef {
+			t.Errorf("%s %s %s body = %v, want %s", c.method, c.path, c.status, got, errorRef)
+		}
+	}
+	if required := doc.Components.Schemas["ErrorBody"]["required"].([]any); len(required) != 1 || required[0] != "error" {
+		t.Errorf("ErrorBody = %v", doc.Components.Schemas["ErrorBody"])
+	}
+	if _, ok := doc.Paths["/api/v1/items"]["get"].Responses["404"]; !ok {
+		t.Error("the index documents no 404 for a page out of range")
+	}
+	for _, method := range []string{"put", "patch"} {
+		if _, ok := doc.Paths["/api/v1/items/{id}"][method].Responses["413"]; !ok {
+			t.Errorf("the strict %s documents no 413", method)
+		}
+	}
+	if _, ok := doc.Paths["/api/v1/items"]["post"].Responses["413"]; !ok {
+		t.Error("the strict add documents no 413")
+	}
+	if _, ok := doc.Paths["/api/v1/notes"]["post"].Responses["413"]; ok {
+		t.Error("a permissive add documents the strict 413")
+	}
+
 	// Recursive entities refer to themselves by name.
 	if !strings.Contains(out, `"$ref": "#/components/schemas/Category"`) {
 		t.Error("the recursive entity does not refer to its own schema")
@@ -417,17 +482,19 @@ func TestInspectTSTypesContract(t *testing.T) {
 		// A property that is not an identifier is quoted; a nullable one is
 		// a union; an omitted one optional; recursion is by name.
 		"export interface Category {\n  id: number;\n  parent_id: number | null;\n  name: string;\n  \"url-slug\": string;\n  parent?: Category;\n  children?: Category[];\n}\n",
-		"export interface Note {\n  id: number;\n  item_id: number;\n  body: string;\n  pinned: boolean | null;\n  item?: Item;\n  tags: ContractTag[] | null;\n}\n",
-		"export interface NoteCreate {\n  body?: string;\n  pinned?: boolean | null;\n  item_id?: number;\n  tags?: { _ids: (number | string)[] };\n}\n",
+		"export interface Note {\n  id: number;\n  item_id: number;\n  body: string;\n  pinned: boolean | null;\n  rating?: number;\n  item?: Item;\n  tags: ContractTag[] | null;\n}\n",
+		// A request is not the response: an omitempty pointer still takes
+		// null, and a belongsToMany its IDs (or null), nested or flat.
+		"export interface NoteCreate {\n  body?: string;\n  pinned?: boolean | null;\n  rating?: number | null;\n  item_id?: number;\n  tags?: { _ids: (number | string)[] | null };\n  tag_ids?: (number | string)[] | null;\n}\n",
 		"export interface Paging {\n  page: number;\n  per_page: number;\n  count: number;\n  total_count: number;\n  page_count: number;\n  has_prev: boolean;\n  has_next: boolean;\n}\n",
 		"export type ValidationNode =\n  | string\n  | ValidationNode[]\n  | { [key: string]: ValidationNode };\n",
-		"export interface ValidationErrors {\n  errors: Record<string, ValidationNode>;\n}\n",
+		"export interface ValidationErrors {\n  errors: { [key: string]: ValidationNode };\n}\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the types lack:\n%s", want)
 		}
 	}
-	for _, unwanted := range []string{"CategoryCreate", "CategoryUpdate", "secret", "fetch(", "import "} {
+	for _, unwanted := range []string{"CategoryCreate", "CategoryUpdate", "secret", "fetch(", "import ", "Record<"} {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("the types hold %q", unwanted)
 		}
@@ -620,7 +687,7 @@ func TestInspectOpenAPIMatchesServedPayloads(t *testing.T) {
 		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL)`,
 		`CREATE TABLE notes_tags (note_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, PRIMARY KEY (note_id, tag_id))`,
 		`CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, done BOOLEAN NOT NULL DEFAULT 0, created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-		`CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES items(id), body TEXT NOT NULL, pinned BOOLEAN NULL, secret TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES items(id), body TEXT NOT NULL, pinned BOOLEAN NULL, rating INTEGER NULL, secret TEXT NOT NULL DEFAULT '')`,
 		`INSERT INTO items (id, name, done) VALUES (1, 'First', 0), (2, 'Referenced', 1)`,
 		`INSERT INTO notes (item_id, body) VALUES (2, 'keeps item 2')`,
 	} {
@@ -648,7 +715,7 @@ func TestInspectOpenAPIMatchesServedPayloads(t *testing.T) {
 
 	// check sends the request and compares the answer with the response
 	// the contract documents for its status at the templated path.
-	check := func(method, target, template, body string, wantStatus int) {
+	check := func(method, target, template, body string, wantStatus int) string {
 		t.Helper()
 		if body != "" {
 			op := doc.Paths[template][strings.ToLower(method)]
@@ -660,7 +727,8 @@ func TestInspectOpenAPIMatchesServedPayloads(t *testing.T) {
 				t.Fatal(err)
 			}
 			problem := conforms(doc.Components.Schemas, op.RequestBody.Content["application/json"].Schema, sent, "request")
-			if accepted := wantStatus < 400; accepted != (problem == "") {
+			// A missing member says nothing about the request's shape.
+			if accepted := wantStatus < 400; wantStatus != http.StatusNotFound && accepted != (problem == "") {
 				t.Errorf("%s %s: request %s conforms=%v (%s) but the server answers %d", method, target, body, problem == "", problem, wantStatus)
 			}
 		}
@@ -682,7 +750,7 @@ func TestInspectOpenAPIMatchesServedPayloads(t *testing.T) {
 			if wantStatus == http.StatusNoContent && rec.Body.Len() != 0 {
 				t.Errorf("%s %s: a 204 with the body %s", method, target, rec.Body.String())
 			}
-			return
+			return rec.Body.String()
 		}
 		var got any
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -691,21 +759,42 @@ func TestInspectOpenAPIMatchesServedPayloads(t *testing.T) {
 		if problem := conforms(doc.Components.Schemas, media.Schema, got, "response"); problem != "" {
 			t.Errorf("%s %s = %s does not match the contract: %s", method, target, rec.Body.String(), problem)
 		}
+		return rec.Body.String()
+	}
+	// errorBody checks that an error answer is the documented {"error": ...}.
+	errorBody := func(what, body string) {
+		t.Helper()
+		var payload struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(body), &payload); err != nil || payload.Error == "" {
+			t.Errorf("%s = %s, want a JSON body with an error message (%v)", what, body, err)
+		}
 	}
 
 	check(http.MethodGet, "/api/v1/items", "/api/v1/items", "", http.StatusOK)
 	check(http.MethodGet, "/api/v1/items?q=Fir&page=1&limit=1&sort=name&direction=desc", "/api/v1/items", "", http.StatusOK)
 	check(http.MethodGet, "/api/v1/items/1", "/api/v1/items/{id}", "", http.StatusOK)
-	check(http.MethodGet, "/api/v1/items/99", "/api/v1/items/{id}", "", http.StatusNotFound)
+	errorBody("view 404", check(http.MethodGet, "/api/v1/items/99", "/api/v1/items/{id}", "", http.StatusNotFound))
+	errorBody("edit 404", check(http.MethodPatch, "/api/v1/items/99", "/api/v1/items/{id}", `{"done":true}`, http.StatusNotFound))
+	// A page after the last is the documented 404 of the index.
+	check(http.MethodGet, "/api/v1/items?page=99", "/api/v1/items", "", http.StatusNotFound)
 	check(http.MethodPost, "/api/v1/items", "/api/v1/items", `{"name":"Made","done":false}`, http.StatusCreated)
 	check(http.MethodPatch, "/api/v1/items/1", "/api/v1/items/{id}", `{"done":true}`, http.StatusOK)
 	check(http.MethodPut, "/api/v1/items/1", "/api/v1/items/{id}", `{"name":"Renamed","done":false}`, http.StatusOK)
 	// What the request schema refuses, the strict server refuses.
 	check(http.MethodPost, "/api/v1/items", "/api/v1/items", `{"name":"X","color":"red"}`, http.StatusUnprocessableEntity)
 	check(http.MethodPatch, "/api/v1/items/1", "/api/v1/items/{id}", `{"id":7}`, http.StatusUnprocessableEntity)
-	check(http.MethodDelete, "/api/v1/items/2", "/api/v1/items/{id}", "", http.StatusConflict)
+	errorBody("delete 409", check(http.MethodDelete, "/api/v1/items/2", "/api/v1/items/{id}", "", http.StatusConflict))
 	check(http.MethodDelete, "/api/v1/items/1", "/api/v1/items/{id}", "", http.StatusNoContent)
-	check(http.MethodDelete, "/api/v1/items/1", "/api/v1/items/{id}", "", http.StatusNotFound)
+	errorBody("delete 404", check(http.MethodDelete, "/api/v1/items/1", "/api/v1/items/{id}", "", http.StatusNotFound))
+	// The request shapes the schema allows are the ones the server takes:
+	// null for an omitempty pointer, and for a belongsToMany's IDs, nested
+	// and flat.
+	check(http.MethodPatch, "/api/v1/notes/1", "/api/v1/notes/{id}", `{"rating":4,"pinned":true}`, http.StatusOK)
+	check(http.MethodPatch, "/api/v1/notes/1", "/api/v1/notes/{id}", `{"rating":null,"pinned":null,"tags":{"_ids":null}}`, http.StatusOK)
+	check(http.MethodPatch, "/api/v1/notes/1", "/api/v1/notes/{id}", `{"tag_ids":null}`, http.StatusOK)
+	check(http.MethodPatch, "/api/v1/notes/1", "/api/v1/notes/{id}", `{"tags":{"_ids":[]},"body":"cleared"}`, http.StatusOK)
 	// The view of another resource nests the entity by reference.
 	check(http.MethodGet, "/api/v1/notes/1", "/api/v1/notes/{id}", "", http.StatusOK)
 }

@@ -60,7 +60,10 @@ go run ./cmd/cake migrations migrate
 ```go
 s.Writes = scaffold.AllowAllWrites
 s.Authorize = func(ctx context.Context, c controller.Controller, action string, item *model.Item) error {
-	return nil // or an error such as cakehttp.NewForbiddenError
+	if authentication.IdentityFromRequest(c.(*ItemsController).Request()) == nil {
+		return cakehttp.NewHTTPError(http.StatusUnauthorized, "authentication required")
+	}
+	return nil // signed in: add role or ownership checks
 }
 ```
 

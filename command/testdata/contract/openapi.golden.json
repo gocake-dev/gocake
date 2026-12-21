@@ -63,6 +63,9 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Page out of range"
           }
         }
       },
@@ -142,7 +145,14 @@
             "description": "Forbidden"
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       },
@@ -189,7 +199,14 @@
             "description": "Forbidden"
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation failed",
@@ -246,7 +263,14 @@
             "description": "Forbidden"
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation failed",
@@ -313,6 +337,9 @@
           },
           "400": {
             "description": "Bad request"
+          },
+          "404": {
+            "description": "Page out of range"
           }
         }
       }
@@ -342,7 +369,14 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -415,6 +449,9 @@
           },
           "400": {
             "description": "Bad request"
+          },
+          "404": {
+            "description": "Page out of range"
           }
         }
       },
@@ -443,6 +480,9 @@
           },
           "400": {
             "description": "Bad request"
+          },
+          "413": {
+            "description": "Request body too large"
           },
           "415": {
             "description": "Unsupported media type"
@@ -478,10 +518,24 @@
             "description": "Deleted"
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Conflict"
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       },
@@ -509,7 +563,14 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       },
@@ -550,7 +611,17 @@
             "description": "Bad request"
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large"
           },
           "415": {
             "description": "Unsupported media type"
@@ -604,7 +675,17 @@
             "description": "Bad request"
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large"
           },
           "415": {
             "description": "Unsupported media type"
@@ -674,6 +755,9 @@
           },
           "400": {
             "description": "Bad request"
+          },
+          "404": {
+            "description": "Page out of range"
           }
         }
       },
@@ -771,7 +855,14 @@
             }
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       },
@@ -812,7 +903,14 @@
             "description": "Bad request"
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation failed",
@@ -863,7 +961,14 @@
             "description": "Bad request"
           },
           "404": {
-            "description": "Not found"
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation failed",
@@ -1005,6 +1110,27 @@
         ],
         "type": "object"
       },
+      "ErrorBody": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "errors": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "array",
+                "object"
+              ]
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
       "Item": {
         "properties": {
           "created": {
@@ -1107,6 +1233,9 @@
               "null"
             ]
           },
+          "rating": {
+            "type": "integer"
+          },
           "tags": {
             "items": {
               "$ref": "#/components/schemas/ContractTag"
@@ -1140,6 +1269,24 @@
               "null"
             ]
           },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tag_ids": {
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "tags": {
             "additionalProperties": false,
             "properties": {
@@ -1150,7 +1297,10 @@
                     "string"
                   ]
                 },
-                "type": "array"
+                "type": [
+                  "array",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -1204,6 +1354,24 @@
               "null"
             ]
           },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tag_ids": {
+            "items": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "tags": {
             "additionalProperties": false,
             "properties": {
@@ -1214,7 +1382,10 @@
                     "string"
                   ]
                 },
-                "type": "array"
+                "type": [
+                  "array",
+                  "null"
+                ]
               }
             },
             "required": [

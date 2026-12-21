@@ -151,7 +151,7 @@ func (c *InspectCommand) BuildOptionParser(p *console.OptionParser) *console.Opt
 		console.OptionConfig{
 			Name:  "resource",
 			Short: "r",
-			Help:  "Inspect one controller by registered name, controller name or entity alias (no database is read).",
+			Help:  "Inspect one controller by registered name, controller name or its singular/plural alias (no database is read).",
 		},
 		console.OptionConfig{
 			Name:    "openapi",
