@@ -194,41 +194,26 @@ func (s *Scaffold[E]) entityAccessibleFor(entity *E, name string) bool {
 	return orm.IsAccessible(entity, name)
 }
 
-// temporalColumnTypes are the column types the ORM also marshals from an
-// object of date parts ({"year": ..., "month": ..., "day": ...}).
-var temporalColumnTypes = []string{
-	schema.TypeDate, schema.TypeDatetime, schema.TypeDatetimeFractional, schema.TypeTime,
-	schema.TypeTimestamp, schema.TypeTimestampFractional, schema.TypeTimestampTimezone,
-}
-
 var (
-	sqlScannerType = reflect.TypeFor[sql.Scanner]()
-	dbDateType     = reflect.TypeFor[database.Date]()
+	sqlScannerType  = reflect.TypeFor[sql.Scanner]()
+	dbDateType      = reflect.TypeFor[database.Date]()
+	dbTimeOfDayType = reflect.TypeFor[database.TimeOfDay]()
 )
 
-// unwrapSQLNull unwraps database/sql.Null* scalar wrapper types (sql.NullInt64,
-// sql.NullString, sql.NullTime, sql.Null[T], etc.) to their inner value type.
-func unwrapSQLNull(t reflect.Type) (reflect.Type, bool) {
-	if t.Kind() != reflect.Struct || t.PkgPath() != "database/sql" || !strings.HasPrefix(t.Name(), "Null") {
-		return nil, false
-	}
-	for i := range t.NumField() {
-		f := t.Field(i)
-		if f.IsExported() && f.Name != "Valid" {
-			return f.Type, true
-		}
-	}
-	return nil, false
+// isSQLNull reports whether t is a database/sql.Null* wrapper type
+// (sql.NullInt64, sql.NullString, sql.NullTime, sql.Null[T], etc.).
+func isSQLNull(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.PkgPath() == "database/sql" && strings.HasPrefix(t.Name(), "Null")
 }
 
 // scalarAccepts reports whether a field of Go type t, stored in a column of
 // columnType, can take the decoded JSON value v as far as its shape goes.
-// A scalar field (a boolean, a number, a string, a time, a database/sql.Null*
-// wrapper around one, or a pointer to one) takes no array, and no object unless
-// it is a valid structured temporal parts object accepted by the database type
-// marshaller: otherwise the ORM would marshal such a value to the field's zero
-// value. Any other field (a JSON column, a map, a slice, a custom type that
-// scans itself) is the type's own to judge.
+// Only time.Time/*time.Time and database.Date/*database.Date accept a valid
+// structured temporal parts object (matching orm/save.go); all other scalar
+// fields (booleans, numbers, strings, database.TimeOfDay, and database/sql.Null*
+// wrappers including sql.NullTime) reject arrays and objects so the ORM never
+// silently substitutes a zero value. Any other field (a JSON column, a map, a
+// slice, a custom type that scans itself) is the type's own to judge.
 func scalarAccepts(t reflect.Type, columnType string, v any) bool {
 	if t == nil || !isContainer(v) || columnType == schema.TypeJSON {
 		return true
@@ -236,31 +221,30 @@ func scalarAccepts(t reflect.Type, columnType string, v any) bool {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	if inner, ok := unwrapSQLNull(t); ok {
-		t = inner
-		if t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
-	} else if t != timeType && t != dbDateType && reflect.PointerTo(t).Implements(sqlScannerType) {
+	if isSQLNull(t) {
+		return false
+	}
+	if t != timeType && t != dbDateType && t != dbTimeOfDayType && reflect.PointerTo(t).Implements(sqlScannerType) {
 		return true
 	}
-	temporal := t == timeType || t == dbDateType || slices.Contains(temporalColumnTypes, columnType)
-	scalar := false
+	if t == dbTimeOfDayType {
+		return false
+	}
+	if t == timeType || t == dbDateType {
+		m, isObject := v.(map[string]any)
+		if !isObject {
+			return false
+		}
+		return validTemporalPartsObject(t, columnType, m)
+	}
 	switch t.Kind() {
 	case reflect.Bool, reflect.String,
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
-		scalar = true
-	}
-	if !scalar && !temporal {
-		return true
-	}
-	m, isObject := v.(map[string]any)
-	if !isObject || !temporal {
 		return false
 	}
-	return validTemporalPartsObject(t, columnType, m)
+	return true
 }
 
 var allowedTemporalPartKeys = map[string]bool{
