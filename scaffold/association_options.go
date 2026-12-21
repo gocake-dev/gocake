@@ -3,33 +3,14 @@ package scaffold
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/gocake-dev/gocake/cakehttp"
-	"github.com/gocake-dev/gocake/database/schema"
 	"github.com/gocake-dev/gocake/orm"
-	"github.com/gocake-dev/gocake/utility"
 	"github.com/gocake-dev/gocake/validation"
 	"github.com/gocake-dev/gocake/view"
 )
-
-// renderJSON encodes payload as JSON onto the controller response with status
-// and disables HTML auto-rendering via BaseController.RespondJSON.
-func (s *Scaffold[E]) renderJSON(r *request, status int, payload any) error {
-	return r.c.RespondJSON(status, payload)
-}
-
-func isNotFoundError(err error) bool {
-	if sc, ok := errors.AsType[cakehttp.StatusCoder](err); ok {
-		return sc.StatusCode() == http.StatusNotFound
-	}
-	return false
-}
 
 // associationOptions returns the scoped options for assoc from
 // s.AssociationOptions (cached per request). ok is false when
@@ -117,128 +98,6 @@ func (s *Scaffold[E]) validateScopedAssociations(ctx context.Context, r *request
 		}
 	}
 	return errs, nil
-}
-
-func applyValidationErrors(entity any, errs validation.Errors) {
-	if len(errs) == 0 {
-		return
-	}
-	if h, ok := entity.(orm.ErrorHolder); ok {
-		h.SetErrors(errs, false)
-	}
-}
-
-// applyFilters evaluates s.Filters against the request query string, applies
-// validated WHERE clauses to q, and returns the prepared FilterControl list
-// for the index template.
-func (s *Scaffold[E]) applyFilters(ctx context.Context, r *request, q *orm.Query[E]) (*orm.Query[E], []FilterControl, bool, error) {
-	if len(s.Filters) == 0 {
-		return q, nil, false, nil
-	}
-	controls := make([]FilterControl, 0, len(s.Filters))
-	hasActive := false
-	invalidSeen := false
-	for _, f := range s.Filters {
-		col, ok := findVisibleColumn(r.columns, r.hidden, f.Field)
-		if !ok {
-			continue
-		}
-		param := f.Param
-		if param == "" {
-			param = f.Field
-		}
-		label := f.Label
-		if label == "" {
-			label = utility.Humanize(f.Field, "_")
-		}
-		mode := f.Mode
-		if mode == "" {
-			mode = FilterExact
-		}
-		opts := f.Options
-		if f.OptionsFunc != nil {
-			var err error
-			opts, err = f.OptionsFunc(ctx, r.ctrl)
-			if err != nil {
-				return nil, nil, false, err
-			}
-		}
-		raw := strings.TrimSpace(r.c.Request().Query().Get(param))
-		appliedVal := ""
-		if raw != "" {
-			if len(opts) > 0 && !optionContains(opts, raw) {
-				invalidSeen = true
-			} else {
-				switch mode {
-				case FilterSearch:
-					hasActive = true
-					appliedVal = raw
-					q = q.Where(map[string]any{s.table.AliasField(f.Field) + " LIKE": "%" + raw + "%"})
-				default:
-					val, valid := convertFilterValue(col, raw)
-					if valid {
-						hasActive = true
-						appliedVal = raw
-						q = q.Where(map[string]any{s.table.AliasField(f.Field): val})
-					} else {
-						invalidSeen = true
-					}
-				}
-			}
-		}
-		controls = append(controls, FilterControl{
-			Field:   f.Field,
-			Param:   param,
-			Label:   label,
-			Mode:    mode,
-			Value:   appliedVal,
-			Options: opts,
-		})
-	}
-	if invalidSeen && !r.json {
-		r.c.Flash().Error("Invalid filter parameters.")
-	}
-	return q, controls, hasActive, nil
-}
-
-func findVisibleColumn(columns []schema.Column, hidden []string, name string) (schema.Column, bool) {
-	if slices.Contains(hidden, name) {
-		return schema.Column{}, false
-	}
-	for _, col := range columns {
-		if col.Name == name {
-			return col, true
-		}
-	}
-	return schema.Column{}, false
-}
-
-func convertFilterValue(col schema.Column, raw string) (any, bool) {
-	switch col.Type {
-	case schema.TypeInteger, schema.TypeBigInteger, schema.TypeSmallInteger, schema.TypeTinyInteger:
-		n, err := strconv.ParseInt(raw, 10, 64)
-		return n, err == nil
-	case schema.TypeBoolean:
-		switch strings.ToLower(raw) {
-		case "1", "true", "on", "yes":
-			return true, true
-		case "0", "false", "off", "no":
-			return false, true
-		default:
-			return nil, false
-		}
-	default:
-		return raw, true
-	}
-}
-
-func hasColumnNamed(columns []schema.Column, name string) bool {
-	for _, col := range columns {
-		if col.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 func isScalar(v any) bool {
