@@ -97,7 +97,13 @@ func DescribeFieldsOf(t reflect.Type) ([]FieldDescription, error) {
 		}
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return slices.Compare(a.f.index, b.f.index) })
+	type jsonCandidate struct {
+		outIdx   int
+		depth    int
+		explicit bool
+	}
 	out := make([]FieldDescription, 0, len(entries))
+	candidates := make([]jsonCandidate, 0, len(entries))
 	// nested are the index paths of the named embedded structs described.
 	var nested [][]int
 	for _, e := range entries {
@@ -116,7 +122,7 @@ func DescribeFieldsOf(t reflect.Type) ([]FieldDescription, error) {
 			if !promoted {
 				continue
 			}
-			name, omit, _ := jsonTagOf(embedded)
+			name, omit, _, explicit := jsonTagOf(embedded)
 			tag := embedded.Tag.Get("json")
 			if tag == "-" {
 				promoted = false
@@ -129,29 +135,87 @@ func DescribeFieldsOf(t reflect.Type) ([]FieldDescription, error) {
 			path := e.f.index[:depth+1]
 			if !slices.ContainsFunc(nested, func(p []int) bool { return slices.Equal(p, path) }) {
 				nested = append(nested, path)
+				outIdx := len(out)
 				out = append(out, FieldDescription{
 					Name: embedded.Name, Kind: FieldEmbedded, Type: embedded.Type,
 					JSONName: name, OmitEmpty: omit,
 				})
+				if name != "" {
+					candidates = append(candidates, jsonCandidate{outIdx: outIdx, depth: len(path), explicit: explicit})
+				}
 			}
 		}
+		var explicit bool
 		if promoted {
-			d.JSONName, d.OmitEmpty, d.JSONString = jsonTagOf(sf)
+			d.JSONName, d.OmitEmpty, d.JSONString, explicit = jsonTagOf(sf)
 		}
+		outIdx := len(out)
 		out = append(out, d)
+		if d.JSONName != "" {
+			candidates = append(candidates, jsonCandidate{outIdx: outIdx, depth: len(e.f.index), explicit: explicit})
+		}
+	}
+	// Resolve competing JSON names according to encoding/json dominance rules:
+	// shallowest field wins; ties break in favor of an explicitly tagged field;
+	// remaining ties at the same depth and tag status cancel all conflicting fields.
+	byJSON := make(map[string][]jsonCandidate, len(candidates))
+	for _, c := range candidates {
+		name := out[c.outIdx].JSONName
+		byJSON[name] = append(byJSON[name], c)
+	}
+	for _, group := range byJSON {
+		if len(group) <= 1 {
+			continue
+		}
+		minDepth := group[0].depth
+		for _, c := range group[1:] {
+			if c.depth < minDepth {
+				minDepth = c.depth
+			}
+		}
+		var shallow []jsonCandidate
+		hasExplicit := false
+		for _, c := range group {
+			if c.depth == minDepth {
+				shallow = append(shallow, c)
+				if c.explicit {
+					hasExplicit = true
+				}
+			}
+		}
+		var winners []jsonCandidate
+		for _, c := range shallow {
+			if !hasExplicit || c.explicit {
+				winners = append(winners, c)
+			}
+		}
+		winnerIdx := -1
+		if len(winners) == 1 {
+			winnerIdx = winners[0].outIdx
+		}
+		for _, c := range group {
+			if c.outIdx != winnerIdx {
+				out[c.outIdx].JSONName = ""
+				out[c.outIdx].OmitEmpty = false
+				out[c.outIdx].JSONString = false
+			}
+		}
 	}
 	return out, nil
 }
 
 // jsonTagOf reads a field's json tag as encoding/json does: the key ("" for
-// a field tagged "-"), and the omitempty/omitzero and string options.
-func jsonTagOf(sf reflect.StructField) (name string, omit, asString bool) {
+// a field tagged "-"), the omitempty/omitzero and string options, and whether
+// the key name was explicitly specified in the struct tag.
+func jsonTagOf(sf reflect.StructField) (name string, omit, asString, explicit bool) {
 	tag := sf.Tag.Get("json")
 	if tag == "-" {
-		return "", false, false
+		return "", false, false, false
 	}
 	name, options, _ := strings.Cut(tag, ",")
-	if name == "" {
+	if name != "" {
+		explicit = true
+	} else {
 		name = sf.Name
 	}
 	for option := range strings.SplitSeq(options, ",") {
@@ -162,5 +226,5 @@ func jsonTagOf(sf reflect.StructField) (name string, omit, asString bool) {
 			asString = true
 		}
 	}
-	return name, omit, asString
+	return name, omit, asString, explicit
 }

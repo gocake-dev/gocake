@@ -144,23 +144,7 @@ func (s *Scaffold[E]) writePermission(action string, fields []orm.FieldDescripti
 	if !policy || len(p.missingOptions) > 0 {
 		return p
 	}
-	customColumn := s.staticCustomFieldsColumn()
-	for _, name := range allowlist {
-		if name == s.primaryKey || slices.Contains(formExcluded, name) {
-			continue
-		}
-		isColumn := slices.ContainsFunc(fields, func(f orm.FieldDescription) bool {
-			return f.Kind == orm.FieldColumn && f.Column == name
-		})
-		isProperty := slices.ContainsFunc(assocs, func(a orm.Association) bool {
-			return a.Type() == orm.ManyToMany && a.Property() == name
-		})
-		// The scaffold opens a belongsToMany property and the custom-fields
-		// column itself; any other column is the entity's Accessible to open.
-		if isProperty || isColumn && (name == customColumn || s.entityAccessible(name)) {
-			p.fields = append(p.fields, name)
-		}
-	}
+	p.fields = s.filterEffectiveWriteFields(allowlist, fields, assocs)
 	p.enabled = len(p.fields) > 0
 	return p
 }
@@ -278,7 +262,7 @@ func (s *Scaffold[E]) describeContract(meta *controller.ScaffoldMetadata) {
 			// The flat list is taken unless a column bears its name (see
 			// formData).
 			flat := utility.Singularize(a.Property()) + "_ids"
-			if am.Writable && flat != a.Property() && !slices.ContainsFunc(fields, func(f orm.FieldDescription) bool { return f.Column == flat }) {
+			if am.Writable && flat != a.Property() && !slices.ContainsFunc(fields, func(f orm.FieldDescription) bool { return f.Kind == orm.FieldColumn && f.Column == flat }) {
 				am.FlatIDsKey = flat
 			}
 		}

@@ -145,7 +145,7 @@ func (c *InspectCommand) selectResource(ctx context.Context, query string) (*res
 	if len(names) == 0 {
 		return nil, fmt.Sprintf("Unknown resource %q: the application registers no controllers.", query)
 	}
-	name, diagnostic := resolveResourceName(names, query)
+	name, diagnostic := resolveResourceName(factory, names, query)
 	if diagnostic != "" {
 		return nil, diagnostic
 	}
@@ -169,8 +169,9 @@ func unknownResource(query string, names []string) string {
 }
 
 // resolveResourceName applies the resolution order of --resource to the
-// sorted registered names. It constructs no controller.
-func resolveResourceName(names []string, query string) (name, diagnostic string) {
+// sorted registered names and any static registration-time aliases. It
+// constructs no controller.
+func resolveResourceName(factory *controller.Factory, names []string, query string) (name, diagnostic string) {
 	if query == "" {
 		return "", unknownResource(query, names)
 	}
@@ -199,7 +200,11 @@ func resolveResourceName(names []string, query string) (name, diagnostic string)
 
 	want := aliasKey(query)
 	for _, n := range names {
-		if slices.ContainsFunc(nameAliases(n), func(a string) bool { return aliasKey(a) == want }) {
+		aliases := nameAliases(n)
+		for _, extra := range factory.Aliases(n) {
+			aliases = append(aliases, nameAliases(extra)...)
+		}
+		if slices.ContainsFunc(aliases, func(a string) bool { return aliasKey(a) == want }) {
 			matches = append(matches, n)
 		}
 	}

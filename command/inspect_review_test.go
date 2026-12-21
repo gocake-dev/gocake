@@ -474,4 +474,25 @@ func TestInspectResourceStaticAliases(t *testing.T) {
 			t.Errorf("an ambiguous --resource %s constructed %v", query, counts)
 		}
 	}
+
+	// Registration-time aliases allow a controller whose name differs from its
+	// entity/table (e.g. "Loose" wrapping Notes) to resolve "-r note" without
+	// constructing any unrelated controller.
+	factory.Register("Loose", func() controller.Controller {
+		counts["Loose"]++
+		return &contractNotesController{}
+	}).RegisterAliases("Loose", "Notes")
+	// Note: "Notes" is also registered above, so alias "note" becomes ambiguous
+	// unless unique; test a distinct entity alias "Memo" -> "Loose".
+	factory.RegisterAliases("Loose", "Memos")
+	for _, query := range []string{"memo", "memos", "Memo"} {
+		clear(counts)
+		res, _ := inspectResource(t, cmd, query)
+		if res.Name != "Loose" {
+			t.Errorf("--resource %s resolved to %s, want Loose", query, res.Name)
+		}
+		if len(counts) != 1 || counts["Loose"] != 1 {
+			t.Errorf("--resource %s constructed %v, want Loose once", query, counts)
+		}
+	}
 }

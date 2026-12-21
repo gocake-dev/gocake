@@ -47,10 +47,53 @@ func (s *Scaffold[E]) checkWritePolicy(action string) error {
 	if s.Authorize == nil && !s.AllowPublicWrites {
 		return denied("the scaffold has no authorization")
 	}
-	if action != "delete" && len(s.writeAllowlist(action)) == 0 {
+	if action != "delete" && len(s.effectiveWriteAllowlist(action)) == 0 {
 		return denied("the scaffold declares no writable fields")
 	}
 	return nil
+}
+
+// effectiveWriteAllowlist filters writeAllowlist(action) down to the fields
+// that can actually be written on E (excluding the primary key, timestamp
+// columns, non-existent fields, and fields closed by E's static Accessible
+// rules), keeping runtime policy enforcement aligned with static inspection
+// and contract exports.
+func (s *Scaffold[E]) effectiveWriteAllowlist(action string) []string {
+	allowlist := s.writeAllowlist(action)
+	if len(allowlist) == 0 {
+		return nil
+	}
+	fields, err := orm.DescribeFields[E]()
+	if err != nil {
+		return allowlist
+	}
+	var assocs []orm.Association
+	if s.table != nil {
+		for _, a := range s.table.Associations().All() {
+			assocs = append(assocs, a)
+		}
+	}
+	return s.filterEffectiveWriteFields(allowlist, fields, assocs)
+}
+
+func (s *Scaffold[E]) filterEffectiveWriteFields(allowlist []string, fields []orm.FieldDescription, assocs []orm.Association) []string {
+	customColumn := s.staticCustomFieldsColumn()
+	var out []string
+	for _, name := range allowlist {
+		if name == s.primaryKey || slices.Contains(formExcluded, name) {
+			continue
+		}
+		isColumn := slices.ContainsFunc(fields, func(f orm.FieldDescription) bool {
+			return f.Kind == orm.FieldColumn && f.Column == name
+		})
+		isProperty := slices.ContainsFunc(assocs, func(a orm.Association) bool {
+			return a.Type() == orm.ManyToMany && a.Property() == name
+		})
+		if isProperty || isColumn && (name == customColumn || s.entityAccessible(name)) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // writeAllowlist is the configured allowlist of writable fields of add or
