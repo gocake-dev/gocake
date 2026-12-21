@@ -18,12 +18,14 @@
 {{(form).End}}
 </div>
 <div class="actions d-flex flex-wrap gap-2">
-{{- if ne .scaffoldAction "add"}}
+{{- if and (ne .scaffoldAction "add") .scaffoldRecord.DeleteURL}}
 	{{(form).PostButton "Delete" .scaffoldRecord.DeleteURL "confirm" (printf "Are you sure you want to delete # %s?" .scaffoldRecord.Key) "form.class" "d-inline" "class" "btn btn-outline-danger"}}
 {{- end}}
 	<a class="btn btn-outline-secondary" href="{{.scaffoldURL}}">List {{.pluralHumanName}}</a>
 {{- range .scaffoldAssociated}}
 	<a class="btn btn-outline-secondary" href="{{.ListURL}}">{{.ListTitle}}</a>
+{{- if .NewURL}}
 	<a class="btn btn-outline-secondary" href="{{.NewURL}}">{{.NewTitle}}</a>
+{{- end}}
 {{- end}}
 </div>

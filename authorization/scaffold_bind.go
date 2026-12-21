@@ -3,10 +3,12 @@ package authorization
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/gocake-dev/gocake/authentication"
 	"github.com/gocake-dev/gocake/cakehttp"
 	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/orm"
 	"github.com/gocake-dev/gocake/scaffold"
 )
 
@@ -28,9 +30,23 @@ func WithCustomScope[E any](fn ScopeFunc[E]) BindScaffoldOption[E] {
 	return func(c *bindScaffoldConfig[E]) { c.scopeFn = fn }
 }
 
-// BindScaffold wires RolePermissionPolicy scoping (ScopeQuery), entity-level
-// authorization (Authorize), and optional server-owned ownerField stamping on
-// "add" (preserving any existing BeforeMarshal callback) onto s.
+// BindScaffold wires RolePermissionPolicy scoping (ScopeQuery and
+// ScopeMember), entity-level authorization (Authorize), and optional
+// server-owned ownerField stamping on "add" (preserving any existing
+// BeforeMarshal callback) onto s.
+//
+// A ScopeQuery or ScopeMember already installed on s (a tenant filter, for
+// example) is preserved: it runs first and the permission scope narrows its
+// query further. The collection scope requires the index permission. The
+// member scope (view, edit, delete and custom member actions through
+// LoadAuthorized) requires the permission of the action being served
+// instead, so a role without index access can still reach the members its
+// permissions cover. A member the caller's permissions give no sight of is
+// a 404, exactly as a missing one; a member the caller may view but not
+// act on reaches Authorize and is a 403.
+//
+// BindScaffold does not enable writes: set s.Writes and the scaffold's
+// field allowlist explicitly.
 func BindScaffold[E any](
 	s *scaffold.Scaffold[E],
 	policy *RolePermissionPolicy,
@@ -47,7 +63,37 @@ func BindScaffold[E any](
 		}
 	}
 
-	s.ScopeQuery = ScopePermission[controller.Controller, E](policy, key, ownerField)
+	prevScope, prevMember := s.ScopeQuery, s.ScopeMember
+	permScope := ScopePermission[controller.Controller, E](policy, key, ownerField)
+	s.ScopeQuery = func(ctx context.Context, ctrl controller.Controller, q *orm.Query[E]) (*orm.Query[E], error) {
+		if prevScope != nil {
+			var err error
+			if q, err = prevScope(ctx, ctrl, q); err != nil {
+				return nil, err
+			}
+			if q == nil {
+				return nil, scaffold.ErrNilScope
+			}
+		}
+		return permScope(ctx, ctrl, q)
+	}
+	memberScope := scopeMemberPermission[E](policy, key, ownerField, cfg.scopeFn != nil)
+	s.ScopeMember = func(ctx context.Context, ctrl controller.Controller, action string, q *orm.Query[E]) (*orm.Query[E], error) {
+		var err error
+		switch {
+		case prevMember != nil:
+			q, err = prevMember(ctx, ctrl, action, q)
+		case prevScope != nil:
+			q, err = prevScope(ctx, ctrl, q)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if q == nil {
+			return nil, scaffold.ErrNilScope
+		}
+		return memberScope(ctx, ctrl, action, q)
+	}
 	if cfg.scopeFn != nil {
 		s.Authorize = RequirePermission[controller.Controller, E](policy, key, ownerField, cfg.scopeFn)
 	} else {
@@ -69,6 +115,79 @@ func BindScaffold[E any](
 			}
 			return nil
 		}
+	}
+}
+
+// scopeMemberPermission returns the permission part of BindScaffold's
+// ScopeMember. The caller needs the permission of action itself ("<key>.edit"
+// for edit), not the index permission. With scope "all" the query is
+// returned as it is. With scope "own" the query is filtered to the caller's
+// own records, unless the caller can see the others anyway (the view
+// permission has scope "all"), or ownership is decided by a custom scope
+// function (customScope): then the record is loaded and Authorize, which
+// runs after the lookup, answers 403 for a record that is not the caller's.
+//
+// Scope "own" without an ownerField and without a custom scope function
+// has nothing to tell the caller's records by, and Authorize has no owner
+// to compare either, so it fails closed with *ForbiddenError even if a
+// tenant-only ScopeQuery or ScopeMember was installed before BindScaffold.
+func scopeMemberPermission[E any](
+	policy *RolePermissionPolicy,
+	key string,
+	ownerField string,
+	customScope bool,
+) func(ctx context.Context, ctrl controller.Controller, action string, q *orm.Query[E]) (*orm.Query[E], error) {
+	return func(ctx context.Context, ctrl controller.Controller, action string, q *orm.Query[E]) (*orm.Query[E], error) {
+		identity := requestIdentity(controllerRequest(ctrl))
+		if identity == nil {
+			return nil, &MissingIdentityError{}
+		}
+		permKey := resolvePermissionKey(key, action)
+		scope, ok, err := policy.ResolveScope(ctx, identity, permKey)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, &ForbiddenError{
+				Result: NewResult(false, fmt.Sprintf("role %q lacks permission %q", policy.RoleOf(identity), permKey)),
+			}
+		}
+		if scope == PermissionScopeAll {
+			return q, nil
+		}
+		if scope != PermissionScopeOwn {
+			return nil, &ForbiddenError{
+				Result: NewResult(false, fmt.Sprintf("unsupported permission scope %q for %q", scope, permKey)),
+			}
+		}
+		if customScope {
+			return q, nil
+		}
+		if ownerField == "" {
+			return nil, &ForbiddenError{
+				Result: NewResult(false, fmt.Sprintf("permission %q is restricted to own records, and the scaffold has no owner field or custom scope to tell them by", permKey)),
+			}
+		}
+		if viewKey := resolvePermissionKey(key, "view"); viewKey != permKey {
+			viewScope, canView, err := policy.ResolveScope(ctx, identity, viewKey)
+			if err != nil {
+				return nil, err
+			}
+			if canView && viewScope == PermissionScopeAll {
+				return q, nil
+			}
+		}
+		userID := policy.IDOf(identity)
+		if userID == nil {
+			return nil, &ForbiddenError{
+				Result: NewResult(false, "authenticated identity has no ID for own scope"),
+			}
+		}
+		col := ownerField
+		if repo := q.Repository(); repo != nil && repo.Alias() != "" && !strings.Contains(ownerField, ".") {
+			col = repo.Alias() + "." + ownerField
+		}
+		return q.Where(map[string]any{col: userID}), nil
 	}
 }
 

@@ -26,15 +26,21 @@
 </div>
 {{- end}}
 <div class="actions d-flex flex-wrap gap-2 mb-4">
+{{- if .scaffoldRecord.EditURL}}
 	<a class="btn btn-primary" href="{{.scaffoldRecord.EditURL}}">Edit {{.singularHumanName}}</a>
+{{- end}}
+{{- if .scaffoldRecord.DeleteURL}}
 	{{(form).PostButton (printf "Delete %s" .singularHumanName) .scaffoldRecord.DeleteURL "confirm" (printf "Are you sure you want to delete # %s?" .scaffoldRecord.Key) "form.class" "d-inline" "class" "btn btn-outline-danger"}}
+{{- end}}
 	<a class="btn btn-outline-secondary" href="{{.scaffoldURL}}">List {{.pluralHumanName}}</a>
 {{- if .scaffoldAddURL}}
 	<a class="btn btn-outline-secondary" href="{{.scaffoldAddURL}}">New {{.singularHumanName}}</a>
 {{- end}}
 {{- range .scaffoldAssociated}}
 	<a class="btn btn-outline-secondary" href="{{.ListURL}}">{{.ListTitle}}</a>
+{{- if .NewURL}}
 	<a class="btn btn-outline-secondary" href="{{.NewURL}}">{{.NewTitle}}</a>
+{{- end}}
 {{- end}}
 </div>
 {{- range $rel := .scaffoldRelated}}

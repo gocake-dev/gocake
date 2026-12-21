@@ -20,9 +20,16 @@ type SuppliersController struct {
 }
 
 // NewSuppliersController returns the scaffolded controller of the
-// suppliers table.
+// suppliers table. The Admin prefix is routing only: it does not sign
+// anyone in. The depot is a public demonstration, so the writes are served
+// to anyone (AllowPublicWrites); an application with real administrators
+// sets Authorize instead. A supplier's page lists its products.
 func NewSuppliersController(suppliers *model.SuppliersTable) *SuppliersController {
 	s := scaffold.New(suppliers.Table)
 	s.Paginate = paging.Settings{Order: []paging.Order{{Field: "id", Direction: "desc"}}}
+	s.Writes = scaffold.AllowAllWrites
+	s.AllowPublicWrites = true
+	s.FormFields = []string{"name", "email"}
+	s.ReadAssociations = []string{"Products"}
 	return &SuppliersController{Scaffold: s}
 }

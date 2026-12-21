@@ -134,7 +134,7 @@ type site struct {
 func newSite(t *testing.T, table *orm.Table[ScaffoldMock], extra fstest.MapFS) *site {
 	t.Helper()
 	return newSiteWith(t, extra, func() controller.Controller {
-		return &ScaffoldMockController{Scaffold: scaffold.New(table)}
+		return &ScaffoldMockController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 }
 
@@ -526,7 +526,7 @@ func newAdminSite(t *testing.T, table *orm.Table[ScaffoldMock], settings paging.
 		b.SetRouteClass(routing.DashedRouteClass).Fallbacks(nil)
 	})
 	s.factory.Register("Admin/ScaffoldMock", func() controller.Controller {
-		sc := scaffold.New(table)
+		sc := opened(t, table, scaffold.New(table))
 		sc.Paginate = settings
 		return &ScaffoldMockController{Scaffold: sc}
 	})
@@ -622,7 +622,7 @@ func pagesRoutes(b *routing.RouteBuilder, controllers ...string) {
 func TestScaffoldLinksAssociatedControllersThroughRoutes(t *testing.T) {
 	table := associatedFixture(t)
 	s := newSiteWith(t, nil, func() controller.Controller {
-		sc := scaffold.New(table)
+		sc := opened(t, table, scaffold.New(table))
 		sc.Prefixes = map[string]string{"ScaffoldUsers": "Admin"}
 		return &ScaffoldMockController{Scaffold: sc}
 	})
@@ -631,7 +631,7 @@ func TestScaffoldLinksAssociatedControllersThroughRoutes(t *testing.T) {
 	root.Scope("/", nil, func(b *routing.RouteBuilder) { pagesRoutes(b, "ScaffoldMock", "ScaffoldComments") })
 	root.Prefix("Admin", nil, func(b *routing.RouteBuilder) { pagesRoutes(b, "ScaffoldUsers", "ScaffoldMock") })
 	s.factory.Register("Admin/ScaffoldMock", func() controller.Controller {
-		return &ScaffoldMockController{Scaffold: scaffold.New(table)}
+		return &ScaffoldMockController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 
 	resp, _, err := s.do(t, http.MethodGet, "/scaffold-mock/view/1", nil)

@@ -86,7 +86,7 @@ func TestMultiplePrefixScaffold(t *testing.T) {
 			b.SetRouteClass(routing.DashedRouteClass).Fallbacks(nil)
 		})
 		s.factory.Register(prefix+"/ScaffoldMock", func() controller.Controller {
-			return &ScaffoldMockController{Scaffold: scaffold.New(table)}
+			return &ScaffoldMockController{Scaffold: opened(t, table, scaffold.New(table))}
 		})
 	}
 	resp, _, err := s.do(t, http.MethodGet, "/member/scaffold-mock", nil)
@@ -144,7 +144,7 @@ func TestGetViewFilename(t *testing.T) {
 		b.SetRouteClass(routing.DashedRouteClass).Fallbacks(nil)
 	})
 	s.factory.Register("Admin/ScaffoldMock", func() controller.Controller {
-		return &ScaffoldMockController{Scaffold: scaffold.New(table)}
+		return &ScaffoldMockController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 	for target, want := range map[string]string{
 		"/admin/scaffold-mock/update/1": "admin form edit",
@@ -178,7 +178,7 @@ func TestGetViewFileNameWithTheme(t *testing.T) {
 	templates := view.NewTemplates(appPages, false).AddPluginTemplates("TestTheme", themePages)
 	s.factory = controller.NewFactory().SetTemplates(templates)
 	s.factory.Register("ScaffoldMock", func() controller.Controller {
-		return &themedScaffoldController{Scaffold: scaffold.New(table), theme: "TestTheme"}
+		return &themedScaffoldController{Scaffold: opened(t, table, scaffold.New(table)), theme: "TestTheme"}
 	})
 
 	resp, _, err := s.do(t, http.MethodGet, "/scaffold-mock", nil)

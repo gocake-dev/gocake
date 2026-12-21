@@ -220,6 +220,35 @@ func PropertyValue(entity any, property string) (value any, ok bool) {
 	return nil, false
 }
 
+// ClearProperty sets the association property of entity (a pointer to a
+// struct) named property ("tags") to its zero value, and reports whether
+// the entity has such a property. It changes the field only: the entity's
+// dirty state is left as it is, so it is meant for a copy that is about to
+// be serialized without the associated records, not for an entity that is
+// saved afterwards.
+func ClearProperty(entity any, property string) bool {
+	v := reflect.ValueOf(entity)
+	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
+		return false
+	}
+	v = v.Elem()
+	info := infoOf(v.Type())
+	if info.err != nil {
+		return false
+	}
+	for _, f := range info.properties {
+		if f.column == property {
+			fv := v.FieldByIndex(f.index)
+			if !fv.CanSet() {
+				return false
+			}
+			fv.SetZero()
+			return true
+		}
+	}
+	return false
+}
+
 // ColumnValue returns the value of the field of entity (a struct or a
 // pointer to one) that maps to column or to a virtual field, Entity::get.
 // ok is false when the entity has no such field or is nil; a nil pointer field gives nil.

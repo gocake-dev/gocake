@@ -157,6 +157,13 @@ func (a *Application) Middleware(queue *cakehttp.MiddlewareQueue) *cakehttp.Midd
 	)
 }
 
+// ControllerFactory returns the application's controller factory, for
+// `cake inspect` and other tools that list the registered controllers
+// (controller.FactoryProvider).
+func (a *Application) ControllerFactory() *controller.Factory {
+	return a.controllers
+}
+
 // Handle passes a routed request to its controller.
 func (a *Application) Handle(req *cakehttp.ServerRequest) (*cakehttp.Response, error) {
 	return a.controllers.Handle(req)

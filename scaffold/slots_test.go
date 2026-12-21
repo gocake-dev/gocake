@@ -53,7 +53,7 @@ func (p *notesSlotPlugin) Slots(t *view.Templates) {
 func TestScaffoldPluginSlotsZeroTemplateOverride(t *testing.T) {
 	table := flagFixture(t)
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &scaffoldFlagController{Scaffold: scaffold.New(table)}
+		return &scaffoldFlagController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 
 	// Before registering slots, view.html has no sidebar wrapper.

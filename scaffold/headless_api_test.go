@@ -81,7 +81,7 @@ func TestHeadlessScaffoldMultiDisplayFieldAndResourcesCSVExport(t *testing.T) {
 	})
 
 	factory := controller.NewFactory().Register("Contacts", func() controller.Controller {
-		s := scaffold.NewAPI(tbl)
+		s := opened(t, tbl, scaffold.NewAPI(tbl))
 		s.ExportCSV = true
 		return &headlessContactsController{Scaffold: s}
 	})

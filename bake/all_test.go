@@ -87,11 +87,19 @@ func TestAllCommand(t *testing.T) {
 
 // The scaffolded application of TestBakeAllReplacesScaffold: the
 // controllers have no actions and no templates, the scaffold serves them.
+// A scaffold is read-only and shows no association by default, so each
+// controller opens what the baked pages it is compared with do: every
+// write, every visible column, every association and every row of an
+// association's target as a choice.
 const scaffoldedController = `package controller
 
 import (
+	"context"
+
 	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/orm"
 	"github.com/gocake-dev/gocake/scaffold"
+	"github.com/gocake-dev/gocake/view"
 
 	"example.com/baked/model"
 )
@@ -104,7 +112,32 @@ type {{.Name}}Controller struct {
 
 // New{{.Name}}Controller returns the scaffolded controller.
 func New{{.Name}}Controller(t *model.{{.Name}}Table) *{{.Name}}Controller {
-	return &{{.Name}}Controller{Scaffold: scaffold.New(t.Table)}
+	s := scaffold.New(t.Table)
+	s.Writes = scaffold.AllowAllWrites
+	s.AllowPublicWrites = true
+	if columns, err := t.Columns(context.Background()); err == nil {
+		for _, col := range columns {
+			s.FormFields = append(s.FormFields, col.Name)
+		}
+	}
+	for _, a := range t.Associations().All() {
+		s.ReadAssociations = append(s.ReadAssociations, a.Name())
+		if a.Type() == orm.ManyToMany {
+			s.FormFields = append(s.FormFields, a.Property())
+		}
+	}
+	s.AssociationOptions = func(ctx context.Context, _ controller.Controller, alias string) ([]view.Option, error) {
+		a, err := t.GetAssociation(alias)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := a.TargetTable().FindList(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return scaffold.OptionsFromList(rows), nil
+	}
+	return &{{.Name}}Controller{Scaffold: s}
 }
 `
 

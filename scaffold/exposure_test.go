@@ -123,7 +123,7 @@ func openAssocFixture(t *testing.T) assocTables {
 func TestScaffoldIgnoresNestedAssociationData(t *testing.T) {
 	tt := openAssocFixture(t)
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &assocMockController{Scaffold: scaffold.New(tt.mocks)}
+		return &assocMockController{Scaffold: opened(t, tt.mocks, scaffold.New(tt.mocks))}
 	})
 	ctx := context.Background()
 	for _, target := range []string{"/scaffold-mock/edit/1", "/scaffold-mock/add"} {
@@ -170,7 +170,7 @@ func TestScaffoldWritesOnlyTheFormsFields(t *testing.T) {
 	fixture(t)
 	table := orm.NewTable[OpenMock](orm.TableConfig{Alias: "ScaffoldMock", Table: "scaffold_mocks", Connection: "scaffold_" + t.Name()})
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &titleOnlyController{Scaffold: scaffold.New(table)}
+		return &titleOnlyController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 	resp, _, err := s.do(t, http.MethodPost, "/scaffold-mock/edit/1", url.Values{"title": {"Edited"}, "body": {"Injected"}, "user_id": {"9"}})
 	if err != nil || resp.StatusCode() != http.StatusFound {
@@ -188,7 +188,7 @@ func TestScaffoldWritesOnlyTheFormsFields(t *testing.T) {
 func TestScaffoldHidesHiddenFields(t *testing.T) {
 	tt := openAssocFixture(t)
 	users := newSiteWith(t, nil, func() controller.Controller {
-		return &openUserController{Scaffold: scaffold.New(tt.users)}
+		return &openUserController{Scaffold: opened(t, tt.users, scaffold.New(tt.users))}
 	})
 	for _, target := range []string{"/scaffold-mock", "/scaffold-mock/view/1", "/scaffold-mock/edit/1"} {
 		resp, _, err := users.do(t, http.MethodGet, target, nil)
@@ -204,7 +204,7 @@ func TestScaffoldHidesHiddenFields(t *testing.T) {
 		}
 	}
 	mocks := newSiteWith(t, nil, func() controller.Controller {
-		return &assocMockController{Scaffold: scaffold.New(tt.mocks)}
+		return &assocMockController{Scaffold: opened(t, tt.mocks, scaffold.New(tt.mocks))}
 	})
 	resp, _, err := mocks.do(t, http.MethodGet, "/scaffold-mock/view/2", nil)
 	if err != nil {
@@ -225,7 +225,7 @@ func TestScaffoldHidesHiddenFields(t *testing.T) {
 func TestScaffoldNeverWritesHiddenPassword(t *testing.T) {
 	tt := openAssocFixture(t)
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &openUserController{Scaffold: scaffold.New(tt.users)}
+		return &openUserController{Scaffold: opened(t, tt.users, scaffold.New(tt.users))}
 	})
 	for _, password := range []string{"", "plain-text"} {
 		resp, _, err := s.do(t, http.MethodPost, "/scaffold-mock/edit/1", url.Values{"user": {"renamed"}, "password": {password}})
@@ -254,7 +254,7 @@ func TestScaffoldIgnoresSortByHiddenField(t *testing.T) {
 		}
 	}
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &openUserController{Scaffold: scaffold.New(tt.users)}
+		return &openUserController{Scaffold: opened(t, tt.users, scaffold.New(tt.users))}
 	})
 	for _, direction := range []string{"asc", "desc"} {
 		resp, _, err := s.do(t, http.MethodGet, "/scaffold-mock?sort=password&direction="+direction, nil)

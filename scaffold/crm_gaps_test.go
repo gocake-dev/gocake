@@ -129,16 +129,16 @@ func newCRMHarness(t *testing.T, rootAlias bool, customize func(*scaffold.Scaffo
 
 	factory := controller.NewFactory().SetTemplates(templates).
 		Register("Companies", func() controller.Controller {
-			cs := scaffold.New(companies)
-			ds := scaffold.New(deals)
+			cs := opened(t, companies, scaffold.New(companies))
+			ds := opened(t, deals, scaffold.New(deals))
 			if customize != nil {
 				customize(cs, ds)
 			}
 			return &crmCompaniesController{Scaffold: cs}
 		}).
 		Register("Deals", func() controller.Controller {
-			cs := scaffold.New(companies)
-			ds := scaffold.New(deals)
+			cs := opened(t, companies, scaffold.New(companies))
+			ds := opened(t, deals, scaffold.New(deals))
 			if customize != nil {
 				customize(cs, ds)
 			}

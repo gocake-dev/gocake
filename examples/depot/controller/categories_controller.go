@@ -18,7 +18,13 @@ type CategoriesController struct {
 }
 
 // NewCategoriesController returns the scaffolded controller of the
-// categories table.
+// categories table. A scaffold is read-only until its writes are enabled;
+// the depot is a public demonstration without sign-in, so it serves every
+// write to anyone (AllowPublicWrites) and names the fields a form may set.
 func NewCategoriesController(categories *model.CategoriesTable) *CategoriesController {
-	return &CategoriesController{Scaffold: scaffold.New(categories.Table)}
+	s := scaffold.New(categories.Table)
+	s.Writes = scaffold.AllowAllWrites
+	s.AllowPublicWrites = true
+	s.FormFields = []string{"name", "group", "order"}
+	return &CategoriesController{Scaffold: s}
 }

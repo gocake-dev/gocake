@@ -124,10 +124,11 @@ func (s *Scaffold[E]) applyColumnDefaults(ctx context.Context, r *request, entit
 }
 
 // prefillForeignKeys sets belongsTo foreign key fields on entity from
-// matching query parameters (e.g. GET /contacts/add?company_id=1). When
-// AssociationOptions scopes the association, only values present in the scoped
-// options are prefilled.
-func (s *Scaffold[E]) prefillForeignKeys(ctx context.Context, r *request, entity *E) {
+// matching query parameters (e.g. GET /contacts/add?company_id=1). Only a
+// writable foreign key is prefilled, and only with a value among the
+// association's options: any other query-string ID is left out. An error
+// from AssociationOptions is returned.
+func (s *Scaffold[E]) prefillForeignKeys(ctx context.Context, r *request, entity *E) error {
 	data := map[string]any{}
 	var fields []string
 	for _, a := range r.assocs {
@@ -135,69 +136,54 @@ func (s *Scaffold[E]) prefillForeignKeys(ctx context.Context, r *request, entity
 			continue
 		}
 		fk := a.info.ForeignKey
-		if v := r.c.Request().Query().Get(fk); v != "" {
-			if opts, scoped, err := s.associationOptions(ctx, r, a.Name()); err == nil && scoped && !optionContains(opts, v) {
-				continue
-			}
-			data[fk] = v
-			fields = append(fields, fk)
+		v := r.c.Request().Query().Get(fk)
+		if v == "" || !slices.Contains(r.fieldNames, fk) {
+			continue
 		}
+		opts, err := s.associationOptions(ctx, r, a.Name())
+		if err != nil {
+			return err
+		}
+		if !optionContains(opts, v) {
+			continue
+		}
+		data[fk] = v
+		fields = append(fields, fk)
 	}
 	if len(data) == 0 {
-		return
+		return nil
 	}
-	_ = s.table.PatchEntity(ctx, entity, data, orm.SkipValidation(), orm.Fields(fields...))
+	return s.table.PatchEntity(ctx, entity, data, orm.SkipValidation(), orm.Fields(fields...))
 }
 
 // form is Scaffold::_scaffoldForm: the add and edit pages share the
 // form template, with a control for every selected column but the primary
 // key and timestamps. A belongsTo key is a select of the related records,
 // and a selected belongsToMany property is a multiple select ("tags._ids").
-// Their options come from AssociationOptions when scoped, otherwise the
-// targets' FindList, set as the view variables FormHelper.Control reads
-// ("suppliers" for supplier_id, "tags" for tags._ids).
+// Their options are exactly those AssociationOptions returns (none when it
+// returns none; a missing callback is a 403), set as the view variables
+// FormHelper.Control reads ("suppliers" for supplier_id, "tags" for
+// tags._ids).
 func (s *Scaffold[E]) form(ctx context.Context, r *request, entity *E) error {
 	for _, a := range r.assocs {
-		switch a.Type() {
-		case orm.ManyToOne:
-			if !slices.Contains(r.fieldNames, a.info.ForeignKey) {
-				continue
-			}
-			varName := utility.Variable(utility.Pluralize(strings.TrimSuffix(a.info.ForeignKey, "_id")))
-			if opts, scoped, err := s.associationOptions(ctx, r, a.Name()); err != nil {
-				return err
-			} else if scoped {
-				r.c.Set(varName, opts)
-				continue
-			}
-			list, err := a.TargetTable().FindList(ctx)
-			if err != nil {
-				return err
-			}
-			r.c.Set(varName, list)
-		case orm.ManyToMany:
-			if !slices.Contains(r.fieldNames, a.Property()) {
-				continue
-			}
-			varName := utility.Variable(a.Property())
-			if opts, scoped, err := s.associationOptions(ctx, r, a.Name()); err != nil {
-				return err
-			} else if scoped {
-				r.c.Set(varName, opts)
-				continue
-			}
-			list, err := a.TargetTable().FindList(ctx)
-			if err != nil {
-				return err
-			}
-			r.c.Set(varName, list)
+		if !r.writable(a) {
+			continue
 		}
+		varName := utility.Variable(a.Property())
+		if a.Type() == orm.ManyToOne {
+			varName = utility.Variable(utility.Pluralize(strings.TrimSuffix(a.info.ForeignKey, "_id")))
+		}
+		opts, err := s.associationOptions(ctx, r, a.Name())
+		if err != nil {
+			return err
+		}
+		r.c.Set(varName, opts)
 	}
 	if err := s.setEntity(r, entity); err != nil {
 		return err
 	}
 	r.c.Set("scaffoldInputs", s.inputs(r, entity))
-	if len(r.customDefs) > 0 {
+	if r.customWritable() {
 		r.c.Set("scaffoldCustomInputs", s.customInputs(r, entity))
 	}
 	r.c.Set("scaffoldEntity", entity)
@@ -216,13 +202,8 @@ func (s *Scaffold[E]) inputs(r *request, entity *E) []Input {
 	}
 	formatScale := entity != nil && r.c != nil && r.c.Request() != nil && r.c.Request().Method() == "GET"
 	var inputs []Input
-	sdField := s.softDeleteField()
-	explicitFormFields := len(s.FormFields) > 0 || (r.action == "add" && len(s.AddFields) > 0) || (r.action == "edit" && len(s.EditFields) > 0)
 	for _, col := range r.fields {
 		if col.Name == s.primaryKey || slices.Contains(formExcluded, col.Name) {
-			continue
-		}
-		if sdField != "" && !explicitFormFields && col.Name == sdField {
 			continue
 		}
 		if len(r.customDefs) > 0 && col.Name == r.customCol {

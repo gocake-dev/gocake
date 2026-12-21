@@ -62,7 +62,7 @@ func flagFixture(t *testing.T) *orm.Table[ScaffoldFlag] {
 func TestScaffoldBooleanColumnIsACheckbox(t *testing.T) {
 	table := flagFixture(t)
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &scaffoldFlagController{Scaffold: scaffold.New(table)}
+		return &scaffoldFlagController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 	resp, _, err := s.do(t, http.MethodGet, "/scaffold-mock/edit/1", nil)
 	if err != nil {
@@ -100,7 +100,7 @@ func TestScaffoldBooleanColumnIsACheckbox(t *testing.T) {
 func TestScaffoldDeleteAsksFirst(t *testing.T) {
 	table := flagFixture(t)
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &scaffoldFlagController{Scaffold: scaffold.New(table)}
+		return &scaffoldFlagController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 	for _, target := range []string{"/scaffold-mock", "/scaffold-mock/view/1"} {
 		resp, _, err := s.do(t, http.MethodGet, target, nil)
@@ -133,7 +133,7 @@ func TestScaffoldBooleanSchemaColumnIsACheckbox(t *testing.T) {
 	flagFixture(t)
 	table := orm.NewTable[ScaffoldIntFlag](orm.TableConfig{Alias: "ScaffoldFlags", Table: "scaffold_flags", Connection: "scaffold_" + t.Name()})
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &scaffoldIntFlagController{Scaffold: scaffold.New(table)}
+		return &scaffoldIntFlagController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 	resp, _, err := s.do(t, http.MethodGet, "/scaffold-mock/add", nil)
 	if err != nil {
