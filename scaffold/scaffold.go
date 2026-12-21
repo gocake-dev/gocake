@@ -200,6 +200,24 @@ type Scaffold[E any] struct {
 	// automatically when the request prefers application/json or uses the .json
 	// extension.
 	JSON bool
+	// DeleteNoContent answers a successful JSON delete with 204 No Content
+	// and an empty body instead of 200 {"deleted":true}. The HTML delete,
+	// and the 404 and 409 answers, are the same either way.
+	DeleteNoContent bool
+	// StrictJSON makes JSON add and edit requests say what they refuse
+	// instead of dropping it. The request must be JSON (415 otherwise) and
+	// its body one JSON object (400 for a malformed or empty body, a scalar,
+	// an array or trailing data). Every property must be a writable field of
+	// the action: a property the resource does not have is a 422
+	// "unknownField" error, one it has but the request may not set (the
+	// primary key, a hidden or excluded field, a field outside the
+	// allowlist, a nested record) a 422 "notWritable" error, and association
+	// data of the wrong shape a 422 "invalidAssociation" error. Nothing is
+	// saved when a property is refused, and the errors never repeat a
+	// submitted value. Explicit false, 0 and "" are values like any other,
+	// and a field a PATCH leaves out keeps its value. HTML forms are not
+	// affected.
+	StrictJSON bool
 }
 
 // New returns the scaffold of table. A nil table, or one whose primary

@@ -138,6 +138,9 @@ func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
 	}
 	entity := new(E)
 	if r.c.Request().IsMethod("post", "put", "patch") {
+		if refused, err := s.strictJSON(r); refused || err != nil {
+			return err
+		}
 		data := s.formData(r)
 		beforeKeys := maps.Clone(data)
 		if s.BeforeMarshal != nil {
@@ -206,6 +209,9 @@ func (s *Scaffold[E]) edit(ctx context.Context, r *request) error {
 		}
 	}
 	if r.c.Request().IsMethod("post", "put", "patch") {
+		if refused, err := s.strictJSON(r); refused || err != nil {
+			return err
+		}
 		data := s.formData(r)
 		beforeKeys := maps.Clone(data)
 		if s.BeforeMarshal != nil {
@@ -283,13 +289,11 @@ func (s *Scaffold[E]) save(ctx context.Context, r *request, entity *E, done stri
 		return true, r.c.Redirect(r.baseURL)
 	}
 	if r.json {
-		errs := validation.Errors{}
+		errs := scopeErrs
 		if h, ok := any(entity).(orm.ErrorHolder); ok {
 			errs = h.Errors()
-		} else if len(scopeErrs) > 0 {
-			errs = scopeErrs
 		}
-		return true, s.renderJSON(r, http.StatusUnprocessableEntity, map[string]any{"errors": errs})
+		return true, s.renderValidationErrors(r, errs)
 	}
 	r.c.Flash().Error("Please correct errors below.")
 	return false, nil
@@ -321,7 +325,8 @@ func (s *Scaffold[E]) readableEntity(r *request, entity *E) *E {
 
 // delete is Scaffold::_scaffoldDelete: POST only in HTML mode (DELETE or POST
 // in JSON mode), 404 for a missing entity, then a flash message and the index
-// (or JSON {"deleted": true} / 409 on conflict). Failed application delete
+// (or JSON {"deleted": true}, an empty 204 with DeleteNoContent, or 409 on
+// conflict). Failed application delete
 // rules surface their error messages in the flash (or 409 JSON); database
 // foreign key violations flash a conflict message (or return 409 JSON) instead
 // of 500.
@@ -362,6 +367,9 @@ func (s *Scaffold[E]) delete(ctx context.Context, r *request) error {
 	}
 	if deleted {
 		if r.json {
+			if s.DeleteNoContent {
+				return r.c.RespondJSON(http.StatusNoContent, nil)
+			}
 			return s.renderJSON(r, http.StatusOK, map[string]any{"deleted": true})
 		}
 		r.c.Flash().Success(fmt.Sprintf("The %s with id: %s has been deleted.", r.modelName, id))

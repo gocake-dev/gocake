@@ -129,7 +129,8 @@ func (c *InspectCommand) Description() string {
 	return "Inspect application plugins, routes, controllers, scaffolds, and migrations."
 }
 
-// BuildOptionParser defines --json, --summary, and --connection.
+// BuildOptionParser defines --json, --summary, --connection, --openapi and
+// --ts-types.
 func (c *InspectCommand) BuildOptionParser(p *console.OptionParser) *console.OptionParser {
 	return p.SetDescription(c.Description()).AddOptions(
 		console.OptionConfig{
@@ -148,11 +149,22 @@ func (c *InspectCommand) BuildOptionParser(p *console.OptionParser) *console.Opt
 			Default: "default",
 			Help:    "The datasource connection to inspect migrations against.",
 		},
+		console.OptionConfig{
+			Name:    "openapi",
+			Boolean: true,
+			Help:    "Output the OpenAPI 3.1 description of the routed scaffold APIs as JSON.",
+		},
+		console.OptionConfig{
+			Name:    "ts-types",
+			Boolean: true,
+			Help:    "Output TypeScript types of the scaffold APIs' requests and responses.",
+		},
 	)
 }
 
 // Execute builds the inspection report and prints it in JSON, summary, or
-// human-readable table format.
+// human-readable table format; with --openapi or --ts-types it prints the
+// contract of the scaffold APIs instead.
 func (c *InspectCommand) Execute(ctx context.Context, args *console.Arguments, io *console.ConsoleIo) (int, error) {
 	asJSON, _ := args.BooleanOption("json")
 	summary, _ := args.BooleanOption("summary")
@@ -162,6 +174,11 @@ func (c *InspectCommand) Execute(ctx context.Context, args *console.Arguments, i
 	}
 	if connName == "" {
 		connName = "default"
+	}
+	openAPI, _ := args.BooleanOption("openapi")
+	tsTypes, _ := args.BooleanOption("ts-types")
+	if openAPI || tsTypes {
+		return c.executeContract(ctx, io, openAPI, tsTypes, asJSON, summary, connName)
 	}
 
 	report := c.Inspect(ctx, connName)
@@ -191,6 +208,66 @@ func (c *InspectCommand) Execute(ctx context.Context, args *console.Arguments, i
 		return console.CodeError, err
 	}
 	return console.CodeSuccess, nil
+}
+
+// executeContract serves --openapi and --ts-types: the raw export on
+// stdout, diagnostics on stderr. The two are exclusive with each other and
+// with --json, --summary and --connection (no database is read).
+func (c *InspectCommand) executeContract(ctx context.Context, io *console.ConsoleIo, openAPI, tsTypes, asJSON, summary bool, connName string) (int, error) {
+	flag := "--openapi"
+	if !openAPI {
+		flag = "--ts-types"
+	}
+	var conflicts []string
+	if openAPI && tsTypes {
+		conflicts = append(conflicts, "--ts-types")
+	}
+	if asJSON {
+		conflicts = append(conflicts, "--json")
+	}
+	if summary {
+		conflicts = append(conflicts, "--summary")
+	}
+	if connName != "default" {
+		conflicts = append(conflicts, "--connection")
+	}
+	if len(conflicts) > 0 {
+		io.Error(flag + " cannot be combined with " + strings.Join(conflicts, ", ") + ".")
+		return console.CodeError, nil
+	}
+
+	report := c.inspectContract(ctx)
+	io.SetOutputAs(console.Raw)
+	if tsTypes {
+		io.Out(strings.TrimSuffix(renderTSTypes(report), "\n"))
+		return console.CodeSuccess, nil
+	}
+	out, warnings, errs := renderOpenAPI(report)
+	for _, w := range warnings {
+		io.Warning(w)
+	}
+	if len(errs) > 0 {
+		for _, e := range errs {
+			io.Error(e)
+		}
+		return console.CodeError, nil
+	}
+	io.Out(strings.TrimSuffix(out, "\n"))
+	return console.CodeSuccess, nil
+}
+
+// inspectContract gathers what the contract exports read: the routes and
+// the controllers. Plugins and migrations, and so the database, are left
+// alone.
+func (c *InspectCommand) inspectContract(ctx context.Context) InspectReport {
+	report := InspectReport{
+		App:         InspectApp{GoCakeVersion: version()},
+		Routes:      []InspectRoute{},
+		Controllers: []controller.Info{},
+	}
+	c.inspectRoutes(&report)
+	c.inspectControllers(ctx, &report)
+	return report
 }
 
 // Inspect gathers a deterministic topology report for the configured application.

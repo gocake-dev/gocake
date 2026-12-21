@@ -101,7 +101,10 @@ func sameScalarOrRef(a, b any) bool {
 // The custom fields are one more control of the form: their column's value
 // passes only when the request's field allowlist holds the column.
 func (s *Scaffold[E]) formData(r *request) map[string]any {
-	body := r.c.Request().ParsedBody()
+	body := r.body
+	if body == nil {
+		body = r.c.Request().ParsedBody()
+	}
 	data := map[string]any{}
 	for _, in := range s.inputs(r, nil) {
 		property, ids := strings.CutSuffix(in.Field, "._ids")
