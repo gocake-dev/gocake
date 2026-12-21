@@ -23,6 +23,7 @@ import (
 // the end of the middleware queue.
 type Factory struct {
 	controllers map[string]func() Controller
+	aliases     map[string][]string
 	components  map[string]ComponentFactory
 	templates   *view.Templates
 }
@@ -51,6 +52,39 @@ func (f *Factory) Register(name string, newController func() Controller) *Factor
 	}
 	f.controllers[name] = newController
 	return f
+}
+
+// RegisterAliases attaches static resource aliases (such as a distinct entity
+// or table name) to a registered controller so `cake inspect --resource` can
+// resolve those names without constructing unrelated controllers.
+func (f *Factory) RegisterAliases(name string, aliases ...string) *Factory {
+	if f == nil {
+		return f
+	}
+	if _, ok := f.controllers[name]; !ok {
+		panic(fmt.Sprintf("controller: cannot register aliases for unknown controller %q", name))
+	}
+	if f.aliases == nil {
+		f.aliases = map[string][]string{}
+	}
+	for _, raw := range aliases {
+		alias := strings.TrimSpace(raw)
+		if alias == "" {
+			continue
+		}
+		if !slices.Contains(f.aliases[name], alias) {
+			f.aliases[name] = append(f.aliases[name], alias)
+		}
+	}
+	return f
+}
+
+// Aliases returns a copy of the static resource aliases registered for name.
+func (f *Factory) Aliases(name string) []string {
+	if f == nil || len(f.aliases) == 0 {
+		return nil
+	}
+	return slices.Clone(f.aliases[name])
 }
 
 // RegisterComponent registers a component factory that is made available on

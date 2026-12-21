@@ -64,6 +64,10 @@ type authzSite struct {
 }
 
 func newAuthzSite(t *testing.T) *authzSite {
+	return newAuthzSiteWith(t, nil)
+}
+
+func newAuthzSiteWith(t *testing.T, configure func(*scaffold.Scaffold[authzMember])) *authzSite {
 	t.Helper()
 	connName := "strict_authz_" + strings.ReplaceAll(t.Name(), "/", "_")
 	cfg, err := datasource.ParseDSN(testdb.New(t, "sqlite"))
@@ -128,6 +132,9 @@ func newAuthzSite(t *testing.T) *authzSite {
 				return nil
 			}
 			return cakehttp.NewForbiddenError("writes are not allowed")
+		}
+		if configure != nil {
+			configure(s)
 		}
 		return &authzMembersController{Scaffold: s}
 	})
@@ -381,5 +388,76 @@ func TestScaffoldStrictJSONRejectsContainersForScalars(t *testing.T) {
 	rec := serveJSON(srv, http.MethodPatch, "/api/v1/items/1", "application/json", `{"qty":7,"name":"Renamed"}`)
 	if rec.Code != http.StatusOK {
 		t.Errorf("PATCH scalars = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+// TestScaffoldStrictJSONEditInstanceAccessible verifies that strict edits
+// evaluate instance-specific entity access rules (such as SetAccess called
+// inside Authorize on the loaded record) rather than silently discarding fields.
+func TestScaffoldStrictJSONEditInstanceAccessible(t *testing.T) {
+	site := newAuthzSiteWith(t, func(s *scaffold.Scaffold[authzMember]) {
+		s.Authorize = func(_ context.Context, _ controller.Controller, action string, entity *authzMember) error {
+			if action == "edit" && entity != nil {
+				entity.SetAccess(false, "name")
+			}
+			return nil
+		}
+	})
+	rec := site.send(http.MethodPatch, "/api/v1/members/1", "editor", `{"name":"Blocked"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"name":{"notWritable":`) {
+		t.Fatalf("PATCH locked instance field = %d %s, want 422 name.notWritable", rec.Code, rec.Body.String())
+	}
+	if got := site.rows()[0]; got.Name != "Seed" {
+		t.Errorf("locked instance field mutated: %+v", got)
+	}
+}
+
+// TestScaffoldWritePolicyRejectsNoEffectiveFields verifies that runtime write
+// policy enforcement agrees with static metadata when the configured allowlist
+// leaves zero effective writable fields (e.g. primary key only).
+func TestScaffoldWritePolicyRejectsNoEffectiveFields(t *testing.T) {
+	site := newAuthzSiteWith(t, func(s *scaffold.Scaffold[authzMember]) {
+		s.FormFields = []string{"id"}
+		s.AllowPublicWrites = true
+		s.Authorize = nil
+	})
+	rec := site.send(http.MethodPost, "/api/v1/members", "", `{}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("POST with primary-key-only allowlist = %d %s, want 403", rec.Code, rec.Body.String())
+	}
+}
+
+type virtualFlatTag struct {
+	orm.Entity
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+type virtualFlatPost struct {
+	orm.Entity
+	ID     int              `json:"id"`
+	Title  string           `json:"title"`
+	TagIDs []int            `json:"-" orm:"tag_ids,virtual"`
+	Tags   []virtualFlatTag `json:"tags,omitempty"`
+}
+
+// TestScaffoldFlatAssociationKeyAllowedWithVirtualField verifies that a virtual
+// ORM field named "tag_ids" does not suppress the belongsToMany flat IDs key
+// in static metadata (only a mapped database column collides with it).
+func TestScaffoldFlatAssociationKeyAllowedWithVirtualField(t *testing.T) {
+	posts := orm.NewTable[virtualFlatPost](orm.TableConfig{Alias: "Posts", Table: "posts", Connection: "virtual_unused"})
+	tags := orm.NewTable[virtualFlatTag](orm.TableConfig{Alias: "Tags", Table: "tags", Connection: "virtual_unused"})
+	orm.AddBelongsToMany(posts, "Tags", tags, orm.BelongsToManyConfig{
+		JoinTable: "posts_tags", ForeignKey: "post_id", TargetForeignKey: "tag_id", Property: "tags",
+	})
+	s := scaffold.NewAPI(posts)
+	s.Writes, s.AllowPublicWrites = scaffold.AllowAllWrites, true
+	s.FormFields = []string{"title", "tags"}
+	s.AssociationOptions = func(context.Context, controller.Controller, string) ([]view.Option, error) {
+		return []view.Option{{Value: "1", Text: "Go"}}, nil
+	}
+	meta, ok := s.ScaffoldMetadata()
+	if !ok || len(meta.Associations) != 1 || meta.Associations[0].FlatIDsKey != "tag_ids" {
+		t.Fatalf("expected FlatIDsKey=\"tag_ids\" despite virtual field, got %+v", meta.Associations)
 	}
 }

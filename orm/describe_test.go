@@ -180,3 +180,73 @@ func TestDescribeFieldsFollowsEmbeddedJSONTags(t *testing.T) {
 		}
 	}
 }
+
+type describeDomInner struct {
+	Label string `json:"name" orm:"inner_label"`
+	Same  string `orm:"same_a"`
+}
+
+type describeDomOther struct {
+	Same string `orm:"same_b"`
+	Tag  string `json:"tagged" orm:"tag_b"`
+}
+
+type describeDomOuter struct {
+	orm.Entity
+	ID int `json:"id"`
+	describeDomInner
+	describeDomOther
+	Name int    `json:"name" orm:"outer_name"`
+	Tag  string `orm:"tag_a"`
+}
+
+// TestDescribeFieldsJSONDominance verifies that DescribeFields resolves
+// competing JSON keys using encoding/json's depth, explicit-tag, and ambiguity
+// rules so exported contracts never emit duplicate properties.
+func TestDescribeFieldsJSONDominance(t *testing.T) {
+	got, err := orm.DescribeFields[describeDomOuter]()
+	if err != nil {
+		t.Fatalf("DescribeFields: %v", err)
+	}
+	jsonByField := map[string]string{}
+	seenJSON := map[string]int{}
+	for _, f := range got {
+		if f.JSONName != "" {
+			jsonByField[f.Name] = f.JSONName
+			seenJSON[f.JSONName]++
+		}
+	}
+	for k, n := range seenJSON {
+		if n > 1 {
+			t.Errorf("duplicate JSON key %q emitted %d times", k, n)
+		}
+	}
+	// Outer Name (depth 1) dominates embedded Label (depth 2) on "name".
+	if jsonByField["Name"] != "name" {
+		t.Errorf("expected outer Name to win JSON key \"name\", got %q", jsonByField["Name"])
+	}
+	if jsonByField["Label"] != "" {
+		t.Errorf("expected embedded Label to be dominated, got JSON key %q", jsonByField["Label"])
+	}
+	// Ambiguous Same (both depth 2, untagged) cancels both in encoding/json.
+	if seenJSON["Same"] != 0 {
+		t.Errorf("expected ambiguous Same to be omitted from JSON, got count %d", seenJSON["Same"])
+	}
+	// Cross-check against actual encoding/json output.
+	raw, err := json.Marshal(describeDomOuter{Name: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if len(actual) != len(seenJSON) {
+		t.Errorf("described keys %v != encoding/json keys %v (%s)", seenJSON, actual, raw)
+	}
+	for k := range actual {
+		if seenJSON[k] != 1 {
+			t.Errorf("encoding/json emitted %q, DescribeFields count=%d", k, seenJSON[k])
+		}
+	}
+}

@@ -141,7 +141,7 @@ func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
 		// The properties a strict write refuses name the resource's fields:
 		// they are held back until Authorize has let the caller in, and the
 		// entity it judges is built from the accepted properties alone.
-		strictErrs, err := s.strictJSON(r)
+		strictErrs, err := s.strictJSON(r, nil)
 		if err != nil {
 			return err
 		}
@@ -218,7 +218,7 @@ func (s *Scaffold[E]) edit(ctx context.Context, r *request) error {
 	if r.c.Request().IsMethod("post", "put", "patch") {
 		// Authorize has let the caller in: the refused properties of a
 		// strict write are answered at once.
-		strictErrs, err := s.strictJSON(r)
+		strictErrs, err := s.strictJSON(r, entity)
 		if err != nil {
 			return err
 		}
