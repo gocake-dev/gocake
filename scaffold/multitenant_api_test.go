@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -155,7 +156,7 @@ func TestScaffoldMultiTenantHooksFieldsFiltersAndScopedAssociations(t *testing.T
 		id     int
 	}
 
-	sc := scaffold.New(f.tickets)
+	sc := opened(t, f.tickets, scaffold.New(f.tickets))
 	sc.Paginate = paging.Settings{Order: []paging.Order{{Field: "Tickets.id", Direction: paging.Asc}}}
 	sc.IndexFields = []string{"subject", "status", "priority", "assignee_id"}
 	sc.AddFields = []string{"subject", "priority", "tags"}
@@ -186,6 +187,10 @@ func TestScaffoldMultiTenantHooksFieldsFiltersAndScopedAssociations(t *testing.T
 	}
 	sc.AssociationOptions = func(ctx context.Context, _ controller.Controller, assoc string) ([]view.Option, error) {
 		switch assoc {
+		case "Requesters":
+			// BeforeMarshal stamps requester_id; an injected association
+			// value is validated like a submitted one.
+			return []view.Option{{Value: strconv.Itoa(activeUser), Text: "self"}}, nil
 		case "Assignees":
 			entries, err := f.users.Find().
 				Where(map[string]any{"Users.organization_id": activeOrg, "Users.role": "agent"}).
@@ -387,7 +392,7 @@ func TestScaffoldJSONAPIModeFullCRUD(t *testing.T) {
 	activeUser := 1
 	var afterSaveCount int
 
-	sc := scaffold.NewAPI(f.tickets)
+	sc := opened(t, f.tickets, scaffold.NewAPI(f.tickets))
 	sc.Paginate = paging.Settings{Limit: 10, Order: []paging.Order{{Field: "Tickets.id", Direction: paging.Asc}}}
 	sc.AddFields = []string{"subject", "priority", "tags"}
 	sc.EditFields = []string{"subject", "status", "priority", "assignee_id", "tags"}
@@ -417,6 +422,10 @@ func TestScaffoldJSONAPIModeFullCRUD(t *testing.T) {
 	}
 	sc.AssociationOptions = func(ctx context.Context, _ controller.Controller, assoc string) ([]view.Option, error) {
 		switch assoc {
+		case "Requesters":
+			// BeforeMarshal stamps requester_id; an injected association
+			// value is validated like a submitted one.
+			return []view.Option{{Value: strconv.Itoa(activeUser), Text: "self"}}, nil
 		case "Assignees":
 			entries, err := f.users.Find().Where(map[string]any{"Users.organization_id": activeOrg, "Users.role": "agent"}).List(ctx, orm.ListOptions{})
 			return scaffold.OptionsFromList(entries), err

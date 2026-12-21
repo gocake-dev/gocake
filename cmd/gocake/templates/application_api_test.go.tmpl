@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/gocake-dev/gocake/datasource"
 
 	app "[[.Module]]"
+	"[[.Module]]/model"
 )
 
 func TestAPIApplicationEndToEnd(t *testing.T) {
@@ -43,6 +45,42 @@ func TestAPIApplicationEndToEnd(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/items", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"items"`) {
 		t.Fatalf("GET /api/v1/items = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// The scaffold reads: an item saved through the model is listed and viewed.
+	item := &model.Item{Name: "Seeded item"}
+	if err := model.NewItemsTable().SaveOrFail(context.Background(), item); err != nil {
+		t.Fatal(err)
+	}
+	member := "/api/v1/items/" + strconv.Itoa(item.ID)
+	for _, path := range []string{"/api/v1/items", member} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Seeded item") {
+			t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// The scaffold is read-only until ItemsController enables Writes: every
+	// write answers 403 and changes nothing.
+	for _, write := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v1/items", `{"name":"Forged"}`},
+		{http.MethodPut, member, `{"name":"Forged"}`},
+		{http.MethodPatch, member, `{"done":true}`},
+		{http.MethodDelete, member, ""},
+	} {
+		req := httptest.NewRequest(write.method, write.path, strings.NewReader(write.body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s = %d %s, want 403 while writes are disabled", write.method, write.path, rec.Code, rec.Body.String())
+		}
+	}
+	after := httptest.NewRecorder()
+	h.ServeHTTP(after, httptest.NewRequest(http.MethodGet, "/api/v1/items", nil))
+	if !strings.Contains(after.Body.String(), "Seeded item") || strings.Contains(after.Body.String(), "Forged") {
+		t.Fatalf("a disabled write changed the items: %s", after.Body.String())
 	}
 
 	// Missing route returns JSON error without needing HTML templates.

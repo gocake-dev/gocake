@@ -73,7 +73,7 @@ func TestScaffoldScopeQueryAndAuthorizeHooks(t *testing.T) {
 
 	activeTenant := 1
 	allowAdd := true
-	sc := scaffold.New(tickets)
+	sc := opened(t, tickets, scaffold.New(tickets))
 	sc.ScopeQuery = func(_ context.Context, _ controller.Controller, q *orm.Query[tenantTicket]) (*orm.Query[tenantTicket], error) {
 		return q.Where(map[string]any{"Tickets.tenant_id": activeTenant}), nil
 	}
@@ -127,7 +127,8 @@ func TestScaffoldScopeQueryAndAuthorizeHooks(t *testing.T) {
 		t.Fatalf("index did not scope to tenant 1:\n%s", html)
 	}
 
-	// 2. View own tenant record succeeds; cross-tenant record returns 403.
+	// 2. View own tenant record succeeds; a cross-tenant record is outside
+	// the member scope and answers 404, exactly as a missing one.
 	resp, err = do(http.MethodGet, "/tickets/view/1", nil)
 	if err != nil {
 		t.Fatalf("GET /tickets/view/1: %v", err)
@@ -136,17 +137,21 @@ func TestScaffoldScopeQueryAndAuthorizeHooks(t *testing.T) {
 		t.Fatalf("GET /tickets/view/1 body=%s", string(resp.Body()))
 	}
 	var forbidden *cakehttp.HTTPError
-	if _, err := do(http.MethodGet, "/tickets/view/2", nil); !errors.As(err, &forbidden) || forbidden.StatusCode() != http.StatusForbidden {
-		t.Fatalf("GET /tickets/view/2: err=%v, want 403", err)
+	sameAsMissing := func(method, action string, form url.Values) {
+		t.Helper()
+		_, missing := do(method, "/tickets/"+action+"/999", form)
+		_, foreign := do(method, "/tickets/"+action+"/2", form)
+		var httpErr *cakehttp.HTTPError
+		if !errors.As(foreign, &httpErr) || httpErr.StatusCode() != http.StatusNotFound || missing == nil || foreign.Error() != missing.Error() {
+			t.Fatalf("%s /tickets/%s/2: err=%v, want the 404 of a missing record (%v)", method, action, foreign, missing)
+		}
 	}
+	sameAsMissing(http.MethodGet, "view", nil)
 
-	// 3. Edit and delete on cross-tenant record return 403 and do not mutate DB.
-	if _, err := do(http.MethodGet, "/tickets/edit/2", nil); !errors.As(err, &forbidden) || forbidden.StatusCode() != http.StatusForbidden {
-		t.Fatalf("GET /tickets/edit/2: err=%v, want 403", err)
-	}
-	if _, err := do(http.MethodPost, "/tickets/delete/2", nil); !errors.As(err, &forbidden) || forbidden.StatusCode() != http.StatusForbidden {
-		t.Fatalf("POST /tickets/delete/2: err=%v, want 403", err)
-	}
+	// 3. Edit and delete on a cross-tenant record answer 404 and do not mutate DB.
+	sameAsMissing(http.MethodGet, "edit", nil)
+	sameAsMissing(http.MethodPost, "edit", url.Values{"subject": {"Hijacked"}})
+	sameAsMissing(http.MethodPost, "delete", nil)
 	stillThere, err := tickets.Get(ctx, t2.ID)
 	if err != nil || stillThere.Subject != "Beta Secret" {
 		t.Fatalf("cross-tenant ticket was modified/deleted: %+v, %v", stillThere, err)

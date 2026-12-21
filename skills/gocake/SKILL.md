@@ -64,7 +64,8 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
 
 ```go
 s := scaffold.NewAPI(tables.Tickets.Table) // or scaffold.New(...) for HTML + Accept/ext JSON
-s.AddFields = []string{"subject", "priority", "tags"}
+s.Writes = scaffold.AllowAllWrites            // read-only (403 on writes) until set; needs s.Authorize
+s.AddFields = []string{"subject", "priority", "tags"} // explicit writable fields are required
 s.ScopeQuery = func(_ context.Context, ctrl controller.Controller, q *orm.Query[Ticket]) (*orm.Query[Ticket], error) {
 	return q.Where(map[string]any{"Tickets.organization_id": ctrl.(*TicketsController).OrgID}), nil
 }
@@ -76,7 +77,8 @@ s.BeforeMarshal = func(_ context.Context, ctrl controller.Controller, action str
 	return nil
 }
 s.AssociationOptions = func(ctx context.Context, ctrl controller.Controller, assoc string) ([]view.Option, error) {
-	// Return scoped options; Scaffold validates submitted FK/_ids against this list automatically.
+	// Return the request's choices; submitted FK/_ids must be among them (422 otherwise).
+	// (nil, nil) offers no choices; there is no fallback to the whole target table.
 	return nil, nil
 }
 ```

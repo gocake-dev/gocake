@@ -62,7 +62,7 @@ func TestScaffoldCSVExportOptInFiltersFormattersAndFormulaNeutralization(t *test
 
 	// 1. Disabled by default: ?format=csv still serves HTML.
 	offSite := newSiteWith(t, nil, func() controller.Controller {
-		return &ScaffoldMockController{Scaffold: scaffold.New(table)}
+		return &ScaffoldMockController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 	respOff, _, err := offSite.do(t, http.MethodGet, "/scaffold-mock?format=csv", nil)
 	if err != nil {
@@ -76,7 +76,7 @@ func TestScaffoldCSVExportOptInFiltersFormattersAndFormulaNeutralization(t *test
 	authzDenied := false
 	denyErr := errors.New("forbidden csv")
 	makeScaffold := func() *scaffold.Scaffold[ScaffoldMock] {
-		sc := scaffold.New(table)
+		sc := opened(t, table, scaffold.New(table))
 		sc.ExportCSV = true
 		sc.ExportCSVMaxRows = 10
 		sc.IndexFields = []string{"id", "title", "published"}
@@ -190,7 +190,7 @@ func TestScaffoldCSVExportCustomFieldsAndMultiBatchStreaming(t *testing.T) {
 	}
 
 	site := newSiteWith(t, nil, func() controller.Controller {
-		sc := scaffold.New(table)
+		sc := opened(t, table, scaffold.New(table))
 		sc.ExportCSV = true
 		return &scaffoldLeadController{Scaffold: sc}
 	})
@@ -264,12 +264,13 @@ func TestScaffoldAutoExcludesSoftDeleteField(t *testing.T) {
 	tbl.AddBehavior("SoftDelete", &orm.SoftDeleteBehavior{})
 
 	site := newSiteWith(t, nil, func() controller.Controller {
-		sc := scaffold.New(tbl)
+		sc := opened(t, tbl, scaffold.New(tbl))
+		sc.FormFields = []string{"name"}
 		sc.ExportCSV = true
 		return &scaffoldSoftRecordController{Scaffold: sc}
 	})
 
-	// Add form must not render deleted_at input.
+	// The add form shows its explicit allowlist, which leaves deleted_at out.
 	addResp, _, err := site.do(t, http.MethodGet, "/scaffold-mock/add", nil)
 	if err != nil {
 		t.Fatal(err)

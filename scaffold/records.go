@@ -26,7 +26,8 @@ type Field struct {
 
 // Record is one entity as the scaffold pages show it: the entity
 // itself, its primary key as text, its fields in the table's column
-// order, and the URLs of its view, edit and delete actions.
+// order, and the URLs of its view, edit and delete actions (EditURL and
+// DeleteURL are "" when the scaffold does not serve the action).
 type Record struct {
 	Entity                      any
 	Key                         string
@@ -35,13 +36,25 @@ type Record struct {
 }
 
 // record prepares entity for the pages, with its belongsTo keys shown
-// as the related records.
+// as the related records when their association is readable. The URLs of
+// the write actions the scaffold's policy does not serve are left empty,
+// so the pages offer no control for them.
 func (s *Scaffold[E]) record(r *request, entity *E) (Record, error) {
-	return recordWithOptions(r.fields, s.primaryKey, r.self, entity, r.assocs, s.FieldFormatters, true)
+	rec, err := recordWithOptions(r.fields, s.primaryKey, r.self, entity, r.readAssocs, s.FieldFormatters, true)
+	if err != nil {
+		return Record{}, err
+	}
+	if !r.canEdit {
+		rec.EditURL = ""
+	}
+	if !r.canDelete {
+		rec.DeleteURL = ""
+	}
+	return rec, nil
 }
 
 func (s *Scaffold[E]) recordForExport(r *request, entity *E) (Record, error) {
-	return recordWithOptions(r.fields, s.primaryKey, r.self, entity, r.assocs, s.FieldFormatters, false)
+	return recordWithOptions(r.fields, s.primaryKey, r.self, entity, r.readAssocs, s.FieldFormatters, false)
 }
 
 // record prepares entity, a record of a table with the given columns and

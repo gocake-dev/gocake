@@ -167,7 +167,7 @@ func (s *Scaffold[E]) csvHeaders(r *request) []string {
 			continue
 		}
 		label := utility.Humanize(col.Name, "_")
-		for _, a := range r.assocs {
+		for _, a := range r.readAssocs {
 			if a.Type() == orm.ManyToOne && a.info.ForeignKey == col.Name {
 				label = utility.Humanize(utility.Underscore(a.Property()), "_")
 				break

@@ -38,7 +38,7 @@ func TestScaffoldIgnoresPrimaryKeyInRequestData(t *testing.T) {
 	fixture(t)
 	table := orm.NewTable[OpenMock](orm.TableConfig{Alias: "ScaffoldMock", Table: "scaffold_mocks", Connection: "scaffold_" + t.Name()})
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &OpenMockController{Scaffold: scaffold.New(table)}
+		return &OpenMockController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 	ctx := context.Background()
 

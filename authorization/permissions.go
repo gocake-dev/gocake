@@ -421,6 +421,11 @@ func RequirePermission[C any, E any](
 				Result: NewResult(false, fmt.Sprintf("unsupported permission scope %q for %q", scope, permKey)),
 			}
 		}
+		if customScope == nil && ownerField == "" {
+			return &ForbiddenError{
+				Result: NewResult(false, fmt.Sprintf("permission %q is restricted to own records, and no owner field or custom scope is configured", permKey)),
+			}
+		}
 		if entity == nil {
 			return nil
 		}

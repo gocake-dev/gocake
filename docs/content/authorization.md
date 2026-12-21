@@ -100,9 +100,21 @@ managing multi-role applications and plugins:
   `scaffold.Scaffold[E].Authorize` and `scaffold.Scaffold[E].ScopeQuery` to
   enforce role checks and `all` vs `own` record scoping by `ownerField` in two
   declarative lines.
-- **`BindScaffold` & `RequireAction`**: Wire `ScopeQuery`, `Authorize`, and
-  server-owned `ownerField` stamping on `add` onto a `*scaffold.Scaffold[E]` in
-  one call (`authorization.BindScaffold`), and protect custom controller actions
+- **`BindScaffold` & `RequireAction`**: Wire `ScopeQuery`, `ScopeMember`,
+  `Authorize`, and server-owned `ownerField` stamping on `add` onto a
+  `*scaffold.Scaffold[E]` in one call (`authorization.BindScaffold`). A
+  `ScopeQuery` or `ScopeMember` already on the scaffold, such as a tenant
+  filter, is kept and runs first. The index requires the `index` permission;
+  a member request (view, edit, delete, `LoadAuthorized`) requires the
+  permission of its own action, so a role without `index` can still reach the
+  records its permissions cover. A record the caller has no sight of is the
+  same 404 as a missing one; a record the caller may view but not change is a
+  403. Scope `own` needs something to tell the caller's records by: an
+  `ownerField`, a `WithCustomScope` function, or a scope already on the
+  scaffold. With none of them every request of an `own` role is a 403, the
+  index and `LoadAuthorized` included. `BindScaffold` authorizes and does not
+  enable writes: set `Writes` and
+  the field list on the scaffold, as below. Protect custom controller actions
   declaratively via `c.Middleware(authorization.RequireAction(policy, "perm"), controller.MiddlewareOnly("..."))`
   (reading the resolved scope via `authorization.RequestScope` / `RequestOwnerInt`):
 
@@ -115,9 +127,13 @@ type DocumentsAPIController struct {
 }
 
 // NewDocumentsAPIController binds RBAC scoping, entity authorization, and
-// owner_id stamping onto a headless scaffold controller in one call.
+// owner_id stamping onto a headless scaffold controller in one call. The
+// binding authorizes; the scaffold still names the writes it serves and
+// the fields a request may set.
 func NewDocumentsAPIController(docs *orm.Table[Document], policy *authorization.RolePermissionPolicy) *DocumentsAPIController {
 	s := scaffold.NewAPI(docs)
+	s.Writes = scaffold.AllowAllWrites
+	s.FormFields = []string{"title"}
 	authorization.BindScaffold(s, policy, "documents", "owner_id")
 	c := &DocumentsAPIController{Scaffold: s}
 	c.Middleware(authorization.RequireAction(policy, "documents.view"), controller.MiddlewareOnly("Summary"))

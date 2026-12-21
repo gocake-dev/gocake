@@ -33,6 +33,7 @@ type TicketsController struct {
 // NewTicketsAPI returns a tenant-scoped JSON REST scaffold controller.
 func NewTicketsAPI(tickets *orm.Table[Ticket], onCreate func(*Ticket)) *TicketsController {
 	s := scaffold.NewAPI(tickets)
+	s.Writes = scaffold.AllowAllWrites
 	s.AddFields = []string{"subject", "priority"}
 	s.EditFields = []string{"subject", "status", "priority"}
 	s.ScopeQuery = func(_ context.Context, ctrl controller.Controller, q *orm.Query[Ticket]) (*orm.Query[Ticket], error) {

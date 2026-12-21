@@ -14,9 +14,10 @@ var formExcluded = []string{"created", "modified", "updated"}
 // defaultFields returns the column names offered for action before
 // BeforeScaffold runs: action-specific fields when configured (AddFields /
 // EditFields fall back to FormFields), otherwise all visible columns minus
-// ExcludeFields (and any SoftDeleteBehavior column, plus belongsToMany
-// properties on add/edit).
-func (s *Scaffold[E]) defaultFields(action string, columns []schema.Column, hidden []string, assocs []association) []string {
+// ExcludeFields (and any SoftDeleteBehavior column). Add and edit have no
+// inferred default: the write policy requires their explicit allowlist, and
+// a belongsToMany property is writable only when that list names it.
+func (s *Scaffold[E]) defaultFields(action string, columns []schema.Column, hidden []string) []string {
 	var chosen []string
 	switch action {
 	case "index":
@@ -53,13 +54,6 @@ func (s *Scaffold[E]) defaultFields(action string, columns []schema.Column, hidd
 		}
 		if !slices.Contains(s.ExcludeFields, col.Name) {
 			fields = append(fields, col.Name)
-		}
-	}
-	if action == "add" || action == "edit" {
-		for _, a := range assocs {
-			if a.Type() == orm.ManyToMany && !slices.Contains(s.ExcludeFields, a.Property()) && !slices.Contains(fields, a.Property()) {
-				fields = append(fields, a.Property())
-			}
 		}
 	}
 	return fields

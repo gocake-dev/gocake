@@ -7,13 +7,27 @@ import (
 	"[[.Module]]/model"
 )
 
-// ItemsController provides dynamic HTML + JSON CRUD for items via scaffold.Scaffold.
+// ItemsController provides dynamic HTML + JSON pages for items via scaffold.Scaffold.
 type ItemsController struct {
 	controller.BaseController
 	*scaffold.Scaffold[model.Item]
 }
 
 // NewItemsController constructs the scaffolded Items controller.
+//
+// It starts read-only: index and view are served, add, edit and delete
+// answer 403 until Writes enables them. FormFields is the explicit list of
+// fields a form may set once it does. Enable writes together with
+// authorization:
+//
+//	s.Writes = scaffold.AllowAllWrites
+//	s.Authorize = func(ctx context.Context, c controller.Controller, action string, item *model.Item) error {
+//		// return an error unless the signed-in user may perform action
+//	}
+//
+// See AGENTS.md for the local-demo alternative without sign-in.
 func NewItemsController(items *model.ItemsTable) *ItemsController {
-	return &ItemsController{Scaffold: scaffold.New(items.Table)}
+	s := scaffold.New(items.Table)
+	s.FormFields = []string{"name", "done"}
+	return &ItemsController{Scaffold: s}
 }

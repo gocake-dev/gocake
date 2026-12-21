@@ -766,6 +766,17 @@ func (q *Query[E]) Limit(n int) *Query[E] {
 	return q
 }
 
+// LimitValue returns the limit Limit set, and false when the query has
+// none. It only reads the query: a caller that runs the query through
+// First, Page or a paginator, which set a limit of their own, can tell
+// beforehand that the query was limited to nothing (Limit(0)).
+func (q *Query[E]) LimitValue() (n int, ok bool) {
+	if q.limit == nil {
+		return 0, false
+	}
+	return *q.limit, true
+}
+
 // Offset sets how many rows to skip; it needs a Limit.
 func (q *Query[E]) Offset(n int) *Query[E] {
 	q.dirty()

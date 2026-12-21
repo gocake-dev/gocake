@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gocake-dev/gocake/database/schema"
 	"github.com/gocake-dev/gocake/orm"
 	"github.com/gocake-dev/gocake/validation"
 )
@@ -72,6 +73,19 @@ func (s *Scaffold[E]) resolveCustomFields(ctx context.Context, r *request) (stri
 	return "", nil, nil, nil
 }
 
+// customWritable reports whether the request may write the custom-fields
+// column: custom fields are active and the column is in the request's
+// field allowlist (the write allowlist of add and edit, without excluded
+// fields, as BeforeScaffold narrowed it). Without it the form shows no
+// custom field controls and submitted custom field values are ignored,
+// like those of any other field the allowlist leaves out.
+func (r *request) customWritable() bool {
+	if len(r.customDefs) == 0 || r.customCol == "" {
+		return false
+	}
+	return slices.ContainsFunc(r.fields, func(col schema.Column) bool { return col.Name == r.customCol })
+}
+
 // validateCustomFieldsIfManual runs custom field validation/normalization when
 // Scaffold.CustomFields or Scaffold.CustomFieldsFunc is configured on a table
 // that does not already have an orm.CustomFieldsBehavior attached.
@@ -90,7 +104,7 @@ func (s *Scaffold[E]) validateCustomFieldsIfManual(ctx context.Context, r *reque
 // custom field definition, preserving submitted/current values and surfacing
 // field-level validation errors attached to entity under "<col>.<key>".
 func (s *Scaffold[E]) customInputs(r *request, entity *E) []CustomInput {
-	if len(r.customDefs) == 0 || r.customCol == "" {
+	if !r.customWritable() {
 		return nil
 	}
 	values := map[string]any{}

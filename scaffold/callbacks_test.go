@@ -67,7 +67,7 @@ func (c *HookedController) AfterScaffoldSaveError(_ context.Context, action stri
 func newHookedSite(t *testing.T, table *orm.Table[ScaffoldMock], h *hooks, extra fstest.MapFS) *site {
 	t.Helper()
 	return newSiteWith(t, extra, func() controller.Controller {
-		return &HookedController{Scaffold: scaffold.New(table), h: h}
+		return &HookedController{Scaffold: opened(t, table, scaffold.New(table)), h: h}
 	})
 }
 
@@ -235,7 +235,7 @@ func (c *JSONController) BeforeFilter(context.Context) error {
 func TestScaffoldChangingViewClass(t *testing.T) {
 	table := fixture(t)
 	s := newSiteWith(t, nil, func() controller.Controller {
-		return &JSONController{Scaffold: scaffold.New(table)}
+		return &JSONController{Scaffold: opened(t, table, scaffold.New(table))}
 	})
 	resp, _, err := s.do(t, http.MethodGet, "/scaffold-mock", nil)
 	if err != nil {

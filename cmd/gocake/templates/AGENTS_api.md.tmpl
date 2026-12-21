@@ -14,3 +14,31 @@ This project is a **pure headless JSON API** built on `github.com/gocake-dev/goc
 - `go run ./cmd/cake routes`
 - `go run ./cmd/cake inspect --summary`
 - `go vet ./... && go test -race ./...`
+
+## Scaffold Writes Are Opt-In
+
+`controller/items_controller.go` starts **read-only**: index and view are served, while add, edit, and delete answer `403` until the scaffold enables them. Nothing is writable by accident.
+
+To enable writes, set all three on the scaffold:
+
+1. `s.Writes` — the actions to serve (`scaffold.AllowAdd`, `scaffold.AllowEdit`, `scaffold.AllowDelete`, or `scaffold.AllowAllWrites`).
+2. `s.FormFields` (or `s.AddFields` / `s.EditFields`) — the explicit list of fields a request may set. Already set to `name`, `done`.
+3. `s.Authorize` — who may do what. Add authentication first (`authentication.NewWebProvider` / `authentication.NewBearerProvider`), then:
+
+```go
+s.Writes = scaffold.AllowAllWrites
+s.Authorize = func(ctx context.Context, c controller.Controller, action string, item *model.Item) error {
+	// return an error (for example cakehttp.NewForbiddenError) unless the
+	// signed-in user may perform action on item
+	return nil
+}
+```
+
+**Local demo only — never deploy this:** to try CRUD on your own machine without sign-in, opt into public writes explicitly instead of `Authorize`:
+
+```go
+s.Writes = scaffold.AllowAllWrites
+s.AllowPublicWrites = true // anyone who can reach the server can write
+```
+
+Also opt-in: `s.ReadAssociations` (which associations the pages load and show) and `s.AssociationOptions` (the choices a form offers for an association; required once `FormFields` names a foreign key or a belongsToMany property). Update `application_test.go` when you enable writes: it asserts the read-only default.

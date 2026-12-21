@@ -70,9 +70,13 @@ type DocumentsAPIController struct {
 }
 
 // NewDocumentsAPIController binds RBAC scoping, entity authorization, and
-// owner_id stamping onto a headless scaffold controller in one call.
+// owner_id stamping onto a headless scaffold controller in one call. The
+// binding authorizes; the scaffold still names the writes it serves and
+// the fields a request may set.
 func NewDocumentsAPIController(docs *orm.Table[Document], policy *authorization.RolePermissionPolicy) *DocumentsAPIController {
 	s := scaffold.NewAPI(docs)
+	s.Writes = scaffold.AllowAllWrites
+	s.FormFields = []string{"title"}
 	authorization.BindScaffold(s, policy, "documents", "owner_id")
 	c := &DocumentsAPIController{Scaffold: s}
 	c.Middleware(authorization.RequireAction(policy, "documents.view"), controller.MiddlewareOnly("Summary"))

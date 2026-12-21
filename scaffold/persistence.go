@@ -45,7 +45,10 @@ func (s *Scaffold[E]) marshalOptions(r *request, beforeKeys, data map[string]any
 			}
 		}
 	}
-	if len(r.customDefs) > 0 && r.customCol != "" {
+	// The custom-fields column is opened for what the client submitted only
+	// when the request's field allowlist holds it (formData takes it on the
+	// same condition); a value BeforeMarshal set is opened above.
+	if r.customWritable() {
 		if _, hasCF := data[r.customCol]; hasCF {
 			access[r.customCol] = true
 		}
@@ -95,6 +98,8 @@ func sameScalarOrRef(a, b any) bool {
 // belongsToMany control ("tags._ids") passes only the _ids of its
 // property (or, in JSON/form payloads without nested property._ids, a
 // flat "<singular>_ids" slice of scalar IDs when no column has that name).
+// The custom fields are one more control of the form: their column's value
+// passes only when the request's field allowlist holds the column.
 func (s *Scaffold[E]) formData(r *request) map[string]any {
 	body := r.c.Request().ParsedBody()
 	data := map[string]any{}
@@ -105,7 +110,9 @@ func (s *Scaffold[E]) formData(r *request) map[string]any {
 			if ids {
 				alt := utility.Singularize(property) + "_ids"
 				if alt != property && !hasColumnNamed(r.columns, alt) {
-					if rawIDs, hasAlt := body[alt]; hasAlt && isScalarOrScalarSlice(rawIDs) {
+					// A malformed flat list is passed on as it is, for
+					// validateAssociations to reject it.
+					if rawIDs, hasAlt := body[alt]; hasAlt && rawIDs != nil {
 						data[property] = map[string]any{"_ids": rawIDs}
 					}
 				}
@@ -121,7 +128,7 @@ func (s *Scaffold[E]) formData(r *request) map[string]any {
 		}
 		data[property] = v
 	}
-	if len(r.customDefs) > 0 && r.customCol != "" {
+	if r.customWritable() {
 		if rawCF, ok := body[r.customCol]; ok {
 			data[r.customCol] = rawCF
 		}
@@ -155,7 +162,11 @@ func entityErrorMessages(entity any) string {
 // contained associations: a 404
 // "Invalid <name>" when there is no argument, when it does not fit the
 // key column's type, or when no row has it.
-func (s *Scaffold[E]) find(ctx context.Context, r *request, name string, contain ...string) (*E, error) {
+//
+// The lookup runs through the scaffold's member scope (ScopeMember, else
+// ScopeQuery), so a record outside the scope answers with the same 404 as
+// one that does not exist.
+func (s *Scaffold[E]) find(ctx context.Context, r *request, name string, contain func(*orm.Query[E]) *orm.Query[E]) (*E, error) {
 	notFound := cakehttp.NewNotFoundError("Invalid " + name)
 	if len(r.pass) == 0 {
 		return nil, notFound
@@ -164,20 +175,22 @@ func (s *Scaffold[E]) find(ctx context.Context, r *request, name string, contain
 	if !ok {
 		return nil, notFound
 	}
-	entity, err := s.table.Find().Where(map[string]any{s.table.AliasField(s.primaryKey): key}).
-		Contain(contain...).FirstOrFail(ctx)
+	entity, err := s.lookup(ctx, r.ctrl, r.action, key, contain)
 	if _, missing := errors.AsType[*datasource.RecordNotFoundError](err); missing {
 		return nil, notFound
 	}
-	// PostgreSQL rejects text that cannot be cast to a native key type
-	// (for example UUID) before a missing row can be reported.
-	if state, ok := errors.AsType[interface {
+	return entity, err
+}
+
+// isInvalidKeyError reports PostgreSQL's 22P02: text that cannot be cast to
+// a native key type (for example UUID), which the database rejects before a
+// missing row can be reported.
+func isInvalidKeyError(err error) bool {
+	state, ok := errors.AsType[interface {
 		error
 		SQLState() string
-	}](err); ok && state.SQLState() == "22P02" {
-		return nil, notFound
-	}
-	return entity, err
+	}](err)
+	return ok && state.SQLState() == "22P02"
 }
 
 // key converts a passed argument to the primary key column's type: an

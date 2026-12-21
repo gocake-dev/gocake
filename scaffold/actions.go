@@ -22,12 +22,9 @@ func (s *Scaffold[E]) index(ctx context.Context, r *request) error {
 			return err
 		}
 	}
-	q := s.table.Find().Contain(r.names(orm.ManyToOne)...)
-	if s.ScopeQuery != nil {
-		var err error
-		if q, err = s.ScopeQuery(ctx, r.ctrl, q); err != nil {
-			return err
-		}
+	q, err := s.collectionQuery(ctx, r.ctrl, s.table.Find().Contain(r.readNames(orm.ManyToOne)...))
+	if err != nil {
+		return err
 	}
 	q, filters, hasActiveFilters, err := s.applyFilters(ctx, r, q)
 	if err != nil {
@@ -100,7 +97,7 @@ func (r *request) sortableSettings(settings paging.Settings, alias string) pagin
 
 // view is Scaffold::_scaffoldView: one entity, or 404.
 func (s *Scaffold[E]) view(ctx context.Context, r *request) error {
-	entity, err := s.find(ctx, r, r.modelKey, r.names()...)
+	entity, err := s.find(ctx, r, r.modelKey, containNames[E](r.readNames()...))
 	if err != nil {
 		if r.json && isNotFoundError(err) {
 			return s.renderJSON(r, http.StatusNotFound, map[string]any{"error": err.Error()})
@@ -122,7 +119,7 @@ func (s *Scaffold[E]) view(ctx context.Context, r *request) error {
 	}
 	parentVal, _ := orm.ColumnValue(entity, s.primaryKey)
 	if parentKey := display(parentVal); parentKey != "" {
-		r.c.Set("scaffoldAssociated", associatedLinksFor(r.c, r.assocs, parentKey))
+		r.c.Set("scaffoldAssociated", associatedLinksFor(r.c, r.readAssocs, parentKey))
 	}
 	related, err := s.related(ctx, r, entity)
 	if err != nil {
@@ -136,6 +133,9 @@ func (s *Scaffold[E]) view(ctx context.Context, r *request) error {
 // belongsTo foreign keys passed as query parameters, e.g. ?company_id=1),
 // and on POST a new entity from the request data, saved.
 func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
+	if err := s.requireAssociationOptions(r); err != nil {
+		return err
+	}
 	entity := new(E)
 	if r.c.Request().IsMethod("post", "put", "patch") {
 		data := s.formData(r)
@@ -145,7 +145,7 @@ func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
 				return err
 			}
 		}
-		scopeErrs, err := s.validateScopedAssociations(ctx, r, data)
+		scopeErrs, err := s.validateAssociations(ctx, r, data)
 		if err != nil {
 			return err
 		}
@@ -171,7 +171,9 @@ func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
 			return r.c.Request().AllowMethod("post")
 		}
 		s.applyColumnDefaults(ctx, r, entity)
-		s.prefillForeignKeys(ctx, r, entity)
+		if err := s.prefillForeignKeys(ctx, r, entity); err != nil {
+			return err
+		}
 		if s.Authorize != nil {
 			if err := s.Authorize(ctx, r.ctrl, "add", entity); err != nil {
 				return err
@@ -184,7 +186,14 @@ func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
 // edit is Scaffold::_scaffoldSave for edit: the entity's form, or 404;
 // on POST, PUT or PATCH the request data patched into it, saved.
 func (s *Scaffold[E]) edit(ctx context.Context, r *request) error {
-	entity, err := s.find(ctx, r, r.modelKey, r.names(orm.ManyToMany)...)
+	if err := s.requireAssociationOptions(r); err != nil {
+		return err
+	}
+	preload, err := s.editPreload(ctx, r)
+	if err != nil {
+		return err
+	}
+	entity, err := s.find(ctx, r, r.modelKey, preload)
 	if err != nil {
 		if r.json && isNotFoundError(err) {
 			return s.renderJSON(r, http.StatusNotFound, map[string]any{"error": err.Error()})
@@ -204,7 +213,7 @@ func (s *Scaffold[E]) edit(ctx context.Context, r *request) error {
 				return err
 			}
 		}
-		scopeErrs, err := s.validateScopedAssociations(ctx, r, data)
+		scopeErrs, err := s.validateAssociations(ctx, r, data)
 		if err != nil {
 			return err
 		}
@@ -253,7 +262,7 @@ func (s *Scaffold[E]) save(ctx context.Context, r *request, entity *E, done stri
 				status = http.StatusCreated
 			}
 			return true, s.renderJSON(r, status, map[string]any{
-				utility.Variable(utility.Singularize(s.table.Alias())): entity,
+				utility.Variable(utility.Singularize(s.table.Alias())): s.readableEntity(r, entity),
 			})
 		}
 		proceed := true
@@ -286,6 +295,30 @@ func (s *Scaffold[E]) save(ctx context.Context, r *request, entity *E, done stri
 	return false, nil
 }
 
+// readableEntity is entity as a JSON write response may show it: without
+// the records of associations that are not in ReadAssociations. A saved
+// entity holds them anyway, the targets a belongsToMany was marshalled
+// from or the edit preloaded for its form, and writing an association is
+// not reading it. The records are cleared on a shallow copy; entity itself
+// is returned when there is nothing to clear, and is never changed.
+func (s *Scaffold[E]) readableEntity(r *request, entity *E) *E {
+	var projected *E
+	for _, a := range r.assocs {
+		if s.readable(a.Name()) {
+			continue
+		}
+		if projected == nil {
+			c := *entity
+			projected = &c
+		}
+		orm.ClearProperty(projected, a.Property())
+	}
+	if projected == nil {
+		return entity
+	}
+	return projected
+}
+
 // delete is Scaffold::_scaffoldDelete: POST only in HTML mode (DELETE or POST
 // in JSON mode), 404 for a missing entity, then a flash message and the index
 // (or JSON {"deleted": true} / 409 on conflict). Failed application delete
@@ -302,7 +335,7 @@ func (s *Scaffold[E]) delete(ctx context.Context, r *request) error {
 			return err
 		}
 	}
-	entity, err := s.find(ctx, r, r.modelName)
+	entity, err := s.find(ctx, r, r.modelName, nil)
 	if err != nil {
 		if r.json && isNotFoundError(err) {
 			return s.renderJSON(r, http.StatusNotFound, map[string]any{"error": err.Error()})

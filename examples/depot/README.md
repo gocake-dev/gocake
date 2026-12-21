@@ -6,7 +6,7 @@ An inventory management application (`Suppliers`, `Products`, `ProductDetails`, 
 
 ## What You'll Learn Here
 
-- **Dynamic Scaffolding (`scaffold`)** — full Bootstrap 5 index, view, add, edit, and delete pages for `Categories`, `Products`, and `Admin/Suppliers` with **0 CRUD action methods** and **0 CRUD templates**
+- **Dynamic Scaffolding (`scaffold`)** — full Bootstrap 5 index, view, add, edit, and delete pages for `Categories`, `Products`, and `Admin/Suppliers` with **0 CRUD action methods** and **0 CRUD templates**, and an explicit write policy (this example's writes are [intentionally public](#this-examples-crud-is-intentionally-public))
 - **Per-Controller Template Overrides** — customize a single scaffold page (`templates/Categories/scaffold.view.html`) without touching the others
 - **Prefix Routing & Scoped Middleware** — apply CSRF protection to HTML scopes (`/` and `/admin`) while keeping `/api` completely stateless and cookie-free
 - **RESTful JSON API (`routing.Resources`)** — top-level and nested resources (`/api/products/{product_id}/movements`) with `.json` extension support
@@ -79,7 +79,7 @@ curl -s http://localhost:8765/api/products/1/movements
 
 ### 1. Zero-Action HTML Scaffolding ([`controller/products_controller.go`](controller/products_controller.go))
 
-Embedding `*scaffold.Scaffold[model.Product]` gives `ProductsController` working `index`, `view`, `add`, `edit`, and `delete` pages automatically. Setting `Prefixes` tells the scaffold to link each product's `Supplier` to `/admin/suppliers/view/{id}`:
+Embedding `*scaffold.Scaffold[model.Product]` gives `ProductsController` working `index` and `view` pages, and `add`, `edit`, and `delete` pages once its write policy enables them. Setting `Prefixes` tells the scaffold to link each product's `Supplier` to `/admin/suppliers/view/{id}`:
 
 ```go
 type ProductsController struct {
@@ -90,9 +90,56 @@ type ProductsController struct {
 func NewProductsController(products *model.ProductsTable) *ProductsController {
 	s := scaffold.New(products.Table)
 	s.Prefixes = map[string]string{"Suppliers": "Admin"}
+	s.Writes = scaffold.AllowAllWrites
+	s.AllowPublicWrites = true
+	s.FormFields = []string{"supplier_id", "name", "price", "categories"}
+	s.ReadAssociations = []string{
+		"Suppliers",
+		"ProductDetails",
+		"Categories",
+		"StockMovements",
+	}
+	s.AssociationOptions = func(
+		ctx context.Context,
+		_ controller.Controller,
+		alias string,
+	) ([]view.Option, error) {
+		switch alias {
+		case "Suppliers", "Categories":
+			a, err := products.GetAssociation(alias)
+			if err != nil {
+				return nil, err
+			}
+			rows, err := a.TargetTable().FindList(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return scaffold.OptionsFromList(rows), nil
+		default:
+			return []view.Option{}, nil
+		}
+	}
 	return &ProductsController{Scaffold: s}
 }
 ```
+
+A scaffold is closed by default, so the constructor says what the depot opens:
+
+| Setting | What it opens |
+|---|---|
+| `Writes = scaffold.AllowAllWrites` | The add, edit, and delete actions (a scaffold is read-only without it) |
+| `AllowPublicWrites = true` | Those writes to anyone, without an `Authorize` callback |
+| `FormFields` | The only fields a form may set |
+| `ReadAssociations` | The associations the pages load and show |
+| `AssociationOptions` | The choices the forms offer for `supplier_id` and `categories`; any other submitted ID is rejected with 422 |
+
+#### This example's CRUD is intentionally public
+
+The depot has no users and no sign-in: it is a demonstration you run on your own machine. Its three scaffolded controllers (`Categories`, `Products`, `Admin/Suppliers`) therefore set `AllowPublicWrites = true`, which serves their writes to anyone who can reach the server. That is a deliberate, visible opt-in. **Do not copy it into an application that holds real data**: set `Authorize` instead (or `authorization.BindScaffold`), and leave `AllowPublicWrites` unset.
+
+`Admin` in `/admin/suppliers` is a **routing prefix**, not authentication. A prefix chooses the controller namespace and the URL (`Admin/Suppliers` → `/admin/suppliers`); it does not sign anyone in or restrict who may call the controller. Protecting a prefix takes authentication middleware on its routes plus `Authorize` on its scaffolds. The CSRF middleware on the HTML scopes is still required for every form post, public or not.
+
+The handwritten JSON controllers under [`controller/api/`](controller/api) are not scaffolds and do their own request handling.
 
 ### 2. Overriding a Single Scaffold Page ([`templates/Categories/scaffold.view.html`](templates/Categories/scaffold.view.html))
 

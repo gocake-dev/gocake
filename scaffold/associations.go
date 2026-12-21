@@ -147,16 +147,25 @@ func (s *Scaffold[E]) associations(ctx context.Context, c *controller.BaseContro
 	return out, nil
 }
 
-// names returns the names of the request's associations of the given
-// kinds, all of them when none is given.
-func (r *request) names(kinds ...orm.AssociationType) []string {
+// readNames returns the names of the request's readable associations (see
+// Scaffold.ReadAssociations) of the given kinds, all of them when none is
+// given.
+func (r *request) readNames(kinds ...orm.AssociationType) []string {
 	var out []string
-	for _, a := range r.assocs {
+	for _, a := range r.readAssocs {
 		if len(kinds) == 0 || slices.Contains(kinds, a.Type()) {
 			out = append(out, a.Name())
 		}
 	}
 	return out
+}
+
+// containNames contains the named associations on a member lookup.
+func containNames[E any](names ...string) func(*orm.Query[E]) *orm.Query[E] {
+	if len(names) == 0 {
+		return nil
+	}
+	return func(q *orm.Query[E]) *orm.Query[E] { return q.Contain(names...) }
 }
 
 // related prepares the "Related ..." sections of the view page, in
@@ -169,7 +178,7 @@ func (s *Scaffold[E]) related(ctx context.Context, r *request, entity *E) ([]Rel
 	parentKey := display(parentVal)
 	var out []Related
 	for _, kind := range []orm.AssociationType{orm.OneToOne, orm.OneToMany, orm.ManyToMany} {
-		for _, a := range r.assocs {
+		for _, a := range r.readAssocs {
 			if a.Type() != kind {
 				continue
 			}

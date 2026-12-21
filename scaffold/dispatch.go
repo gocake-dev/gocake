@@ -80,12 +80,24 @@ type request struct {
 	customCol      string
 	customDefs     []orm.CustomFieldDef
 	customBehavior *orm.CustomFieldsBehavior
+
+	// readAssocs are the associations listed in ReadAssociations, the only
+	// ones the read pages load, show or link to.
+	readAssocs []association
+	// writeAllow is the configured field allowlist of add and edit, which
+	// BeforeScaffold may narrow but not widen; nil for the other actions.
+	writeAllow []string
+	// canEdit and canDelete say whether the write policy serves the action,
+	// for the records' links.
+	canEdit, canDelete bool
 }
 
 // ScaffoldAction serves action for the controller c with the passed
 // arguments, Scaffold::_scaffold: index (or list), view, add (or
 // create), edit (or update) and delete. Any other action is not served
-// (false), and the controller's MissingActionError stands. The view
+// (false), and the controller's MissingActionError stands. A write action
+// the scaffold's policy does not enable (see Writes) is denied with 403
+// before anything else runs, under every alias and HTTP method. The view
 // variables are CakePHP 2's (modelClass, primaryKey, singularVar,
 // pluralVar, singularHumanName, pluralHumanName, scaffoldFields,
 // title_for_layout) plus the entity or paginated entities under
@@ -114,6 +126,9 @@ func (s *Scaffold[E]) ScaffoldAction(ctx context.Context, ctrl controller.Contro
 	default:
 		return false, nil
 	}
+	if err := s.checkWritePolicy(action); err != nil {
+		return true, err
+	}
 	r, err := s.newRequest(ctx, c, requested, action, pass)
 	if err != nil {
 		return true, err
@@ -139,13 +154,22 @@ func (s *Scaffold[E]) ScaffoldAction(ctx context.Context, ctrl controller.Contro
 
 // chooseFields validates and snapshots scaffoldFields, keeping columns in
 // its order: all of them unless BeforeScaffold chose others. Names that
-// are not columns, and the entity's hidden fields, are left out.
+// are not columns, and the entity's hidden fields, are left out. On add
+// and edit, names outside the configured write allowlist are dropped:
+// BeforeScaffold narrows the writable fields, it never widens them.
 func (r *request) chooseFields() error {
 	names, ok := r.c.ViewBuilder().Var("scaffoldFields").([]string)
 	if !ok {
 		return fmt.Errorf("scaffold: scaffoldFields must be []string, not %T", r.c.ViewBuilder().Var("scaffoldFields"))
 	}
-	r.fieldNames = slices.Clone(names)
+	names = slices.Clone(names)
+	if r.action == "add" || r.action == "edit" {
+		names = slices.DeleteFunc(names, func(name string) bool {
+			return !slices.Contains(r.writeAllow, name)
+		})
+		r.c.Set("scaffoldFields", slices.Clone(names))
+	}
+	r.fieldNames = names
 	var out []schema.Column
 	for _, name := range names {
 		for _, col := range r.columns {
@@ -206,13 +230,23 @@ func (s *Scaffold[E]) newRequest(ctx context.Context, c *controller.BaseControll
 	}
 	byType := map[string][]AssociationInfo{}
 	for _, a := range r.assocs {
-		byType[a.kind] = append(byType[a.kind], a.info)
+		if s.readable(a.Name()) {
+			r.readAssocs = append(r.readAssocs, a)
+			byType[a.kind] = append(byType[a.kind], a.info)
+		}
+	}
+	r.writeAllow = s.writeAllowlist(action)
+	canAdd := s.canWrite("add")
+	r.canEdit, r.canDelete = s.canWrite("edit"), s.canWrite("delete")
+	addURL := ""
+	if canAdd {
+		addURL = r.self.url("add")
 	}
 	displayField, err := oneDisplayField(ctx, s.table)
 	if err != nil {
 		return nil, err
 	}
-	fields := s.defaultFields(action, columns, r.hidden, r.assocs)
+	fields := s.defaultFields(action, columns, r.hidden)
 	// CakePHP 2's viewPath was the controller's name, without the routing
 	// prefix that gocake's template path starts with ("Admin/Suppliers").
 	templatePath := c.TemplatePath()
@@ -225,7 +259,7 @@ func (s *Scaffold[E]) newRequest(ctx context.Context, c *controller.BaseControll
 		"primaryKey":             s.primaryKey,
 		"displayField":           displayField,
 		"associations":           byType,
-		"scaffoldAssociated":     associatedLinks(c, r.assocs),
+		"scaffoldAssociated":     associatedLinks(c, r.readAssocs),
 		"singularVar":            utility.Variable(modelClass),
 		"pluralVar":              utility.Variable(c.Name()),
 		"singularHumanName":      singularHuman,
@@ -233,7 +267,10 @@ func (s *Scaffold[E]) newRequest(ctx context.Context, c *controller.BaseControll
 		"scaffoldFields":         fields,
 		"title_for_layout":       pageTitle,
 		"scaffoldURL":            r.baseURL,
-		"scaffoldAddURL":         r.self.url("add"),
+		"scaffoldAddURL":         addURL,
+		"scaffoldCanAdd":         canAdd,
+		"scaffoldCanEdit":        r.canEdit,
+		"scaffoldCanDelete":      r.canDelete,
 		"scaffoldAction":         action,
 		"scaffoldSlotScope":      utility.Underscore(c.Name()),
 		"scaffoldTableSlotScope": s.table.TableName(),

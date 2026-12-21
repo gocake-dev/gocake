@@ -27,6 +27,8 @@ type scopedItemsController struct {
 	controller.BaseController
 	*scaffold.Scaffold[scopedItem]
 	callerID int
+	// denyAction is an action Authorize denies on every record.
+	denyAction string
 }
 
 func TestScopedFindAndLoadAuthorized(t *testing.T) {
@@ -73,7 +75,7 @@ func TestScopedFindAndLoadAuthorized(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := scaffold.NewAPI(tbl)
+	s := opened(t, tbl, scaffold.NewAPI(tbl))
 	ctrl := &scopedItemsController{Scaffold: s, callerID: 10}
 	ctrl.SetRequest(cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "/items", nil)))
 
@@ -95,9 +97,9 @@ func TestScopedFindAndLoadAuthorized(t *testing.T) {
 		}
 		return q.Where(map[string]any{"ScopedItems.owner_id": sc.callerID}), nil
 	}
-	s.Authorize = func(_ context.Context, c controller.Controller, _ string, e *scopedItem) error {
+	s.Authorize = func(_ context.Context, c controller.Controller, action string, e *scopedItem) error {
 		sc := c.(*scopedItemsController)
-		if e.OwnerID != sc.callerID {
+		if e.OwnerID != sc.callerID || action == sc.denyAction {
 			return cakehttp.NewForbiddenError("not your item")
 		}
 		return nil
@@ -118,14 +120,25 @@ func TestScopedFindAndLoadAuthorized(t *testing.T) {
 		t.Fatal("expected ScopeQuery error to propagate")
 	}
 
-	// LoadAuthorized returns owned item, forbids other owner's item, and 404s on missing ID.
+	// LoadAuthorized returns the owned item; another owner's item is outside
+	// the member scope and is the same RecordNotFoundError as a missing ID.
 	ctrl.callerID = 10
 	got, err := ctrl.LoadAuthorized(ctx, ctrl, "view", item1.ID)
 	if err != nil || got.ID != item1.ID {
 		t.Fatalf("LoadAuthorized(own) = (%+v, %v), want item1", got, err)
 	}
 	if _, err := ctrl.LoadAuthorized(ctx, ctrl, "view", item2.ID); err == nil {
-		t.Fatal("expected forbidden error for item2")
+		t.Fatal("expected RecordNotFoundError for the out-of-scope item2")
+	} else {
+		var notFound *datasource.RecordNotFoundError
+		if !errors.As(err, &notFound) {
+			t.Fatalf("err = %v, want RecordNotFoundError", err)
+		}
+	}
+	// A record inside the scope that Authorize denies stays a 403.
+	ctrl.denyAction = "reset"
+	if _, err := ctrl.LoadAuthorized(ctx, ctrl, "reset", item1.ID); err == nil {
+		t.Fatal("expected forbidden error for a visible item")
 	} else {
 		var httpErr *cakehttp.HTTPError
 		if !errors.As(err, &httpErr) || httpErr.StatusCode() != http.StatusForbidden {

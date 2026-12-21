@@ -74,7 +74,9 @@ func (c *wrongFieldsController) BeforeScaffold(context.Context, string) (bool, e
 }
 func TestReview97WrongScaffoldFieldsType(t *testing.T) {
 	table := fixture(t)
-	s := newSiteWith(t, nil, func() controller.Controller { return &wrongFieldsController{Scaffold: scaffold.New(table)} })
+	s := newSiteWith(t, nil, func() controller.Controller {
+		return &wrongFieldsController{Scaffold: opened(t, table, scaffold.New(table))}
+	})
 	for _, target := range []string{"/scaffold-mock", "/scaffold-mock/view/1", "/scaffold-mock/add", "/scaffold-mock/update/1"} {
 		_, _, err := s.do(t, http.MethodGet, target, nil)
 		if err == nil || !strings.Contains(err.Error(), "scaffoldFields must be []string") {
@@ -116,7 +118,9 @@ func TestReview97PostgresUncastableUUIDIsNotFound(t *testing.T) {
 		}
 	}
 	table := orm.NewTable[uuidMock](orm.TableConfig{Alias: "UUIDMocks", Table: "uuid_mocks", Connection: name})
-	s := newSiteWith(t, nil, func() controller.Controller { return &uuidMockController{Scaffold: scaffold.New(table)} })
+	s := newSiteWith(t, nil, func() controller.Controller {
+		return &uuidMockController{Scaffold: opened(t, table, scaffold.New(table))}
+	})
 	for _, action := range []string{"view", "update", "delete"} {
 		method := http.MethodGet
 		if action == "delete" {

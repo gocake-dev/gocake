@@ -51,13 +51,16 @@ type ProductsController struct {
 }
 
 func NewProductsController(products *model.ProductsTable) *ProductsController {
-	s := scaffold.New(products.Table)
+	s := scaffold.New(products.Table) // index and view; read-only until Writes is set
 	s.Prefixes = map[string]string{"Suppliers": "Admin"}
+	s.Writes = scaffold.AllowAllWrites // serve add, edit and delete
+	s.AllowPublicWrites = true         // demo without sign-in; set s.Authorize in a real application
+	s.FormFields = []string{"name", "price"} // the only fields a form may set
 	return &ProductsController{Scaffold: s}
 }
 ```
 
-That's it — **no `Index`, `View`, `Add`, `Edit`, or `Delete` methods and no HTML templates needed**. Any action method or template you later define overrides the scaffold automatically, one page at a time.
+That's it — **no `Index`, `View`, `Add`, `Edit`, or `Delete` methods and no HTML templates needed**. A scaffold is closed by default: writes, writable fields, association choices (`AssociationOptions`) and the associations the pages show (`ReadAssociations`) are each opted into, as [`examples/depot`](examples/depot) does in full (see [Upgrading to 0.5](docs/content/upgrading-to-0-5.md)). Any action method or template you later define overrides the scaffold automatically, one page at a time.
 
 ---
 
@@ -91,6 +94,7 @@ Scaffolding in GoCake isn't just for toy demos. Configure tenant scoping, author
 ```go
 func NewTicketsController(tables *model.Tables, mailer *TicketMailer) *TicketsController {
 	s := scaffold.NewAPI(tables.Tickets.Table) // or scaffold.New(...) for HTML + auto JSON on Accept: application/json
+	s.Writes = scaffold.AllowAllWrites // authorized by s.Authorize below
 	s.AddFields = []string{"subject", "priority", "tags"}
 	s.EditFields = []string{"subject", "status", "priority", "assignee_id", "tags"}
 
@@ -112,11 +116,15 @@ func NewTicketsController(tables *model.Tables, mailer *TicketMailer) *TicketsCo
 	}
 	s.AssociationOptions = func(ctx context.Context, ctrl controller.Controller, assoc string) ([]view.Option, error) {
 		u := ctrl.(*TicketsController).CurrentUser()
-		if assoc == "Tags" {
+		switch assoc {
+		case "Tags":
 			list, err := tables.Tags.Find().Where(map[string]any{"Tags.organization_id": u.OrganizationID}).List(ctx, orm.ListOptions{})
 			return scaffold.OptionsFromList(list), err
+		case "Assignees", "Requesters":
+			list, err := tables.Users.Find().Where(map[string]any{"Users.organization_id": u.OrganizationID}).List(ctx, orm.ListOptions{})
+			return scaffold.OptionsFromList(list), err
 		}
-		return nil, nil
+		return nil, nil // no choices: any submitted ID is rejected
 	}
 	s.Filters = []scaffold.Filter{
 		{Field: "status", Options: []view.Option{{Value: "open", Text: "Open"}, {Value: "closed", Text: "Closed"}}},

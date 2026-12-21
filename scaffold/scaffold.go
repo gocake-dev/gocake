@@ -31,6 +31,27 @@ import (
 	"github.com/gocake-dev/gocake/view"
 )
 
+// WriteActions is the set of mutating scaffold actions a Scaffold serves.
+// The zero value serves none: a scaffold is read-only until its Writes names
+// the actions it allows.
+type WriteActions uint8
+
+// The write actions a Scaffold may be allowed to serve.
+const (
+	// AllowAdd serves "add" (and its alias "create").
+	AllowAdd WriteActions = 1 << iota
+	// AllowEdit serves "edit" (and its alias "update").
+	AllowEdit
+	// AllowDelete serves "delete".
+	AllowDelete
+	// AllowAllWrites serves add, edit and delete.
+	AllowAllWrites = AllowAdd | AllowEdit | AllowDelete
+)
+
+// ErrNilScope is returned when ScopeQuery or ScopeMember returns a nil query
+// without an error. The scaffold never falls back to an unscoped query.
+var ErrNilScope = errors.New("scaffold: ScopeQuery or ScopeMember returned a nil query without an error")
+
 // ErrNilScaffold is returned when a controller embeds a nil *Scaffold:
 // its constructor forgot scaffold.New.
 var ErrNilScaffold = errors.New("scaffold: the controller's *Scaffold is nil; set it with scaffold.New")
@@ -53,13 +74,35 @@ type Scaffold[E any] struct {
 	// for under the current request's prefix, then under none. Links to
 	// a controller no route reaches are left out.
 	Prefixes map[string]string
-	// IndexFields, ViewFields, FormFields, AddFields and EditFields optionally
-	// choose the columns shown on index, view and add/edit pages (in the given
-	// order). AddFields and EditFields override FormFields for their respective
-	// actions when non-empty. When empty, all visible table columns are shown
-	// except ExcludeFields (and the primary key / timestamps on forms).
-	// BeforeScaffold still runs afterwards and may override scaffoldFields per
-	// request.
+	// Writes names the mutating actions the scaffold serves. The zero value
+	// is read-only: add, edit and delete (and their aliases) answer 403. An
+	// enabled write action additionally needs Authorize or AllowPublicWrites,
+	// and add and edit need an explicit field allowlist (AddFields or
+	// EditFields, falling back to FormFields).
+	Writes WriteActions
+	// AllowPublicWrites serves the enabled write actions without an Authorize
+	// callback. It never bypasses an installed Authorize: when Authorize is
+	// set it runs for every action regardless of this flag.
+	AllowPublicWrites bool
+	// ReadAssociations names, by case-sensitive alias ("Suppliers"), the
+	// associations the read pages may load and show: the index's belongsTo
+	// display values, the view page's contained and related records, the
+	// association navigation links, CSV display values and the records an
+	// edit preloads. Empty exposes none. Listing an alias permits ordinary
+	// ORM containment, so list only relationships that are safe to show to
+	// every caller the scaffold serves. It is independent of
+	// AssociationOptions, which governs the choices a form offers.
+	ReadAssociations []string
+	// IndexFields and ViewFields optionally choose the columns shown on the
+	// index and view pages (in the given order); when empty, all visible
+	// table columns are shown except ExcludeFields. FormFields, AddFields and
+	// EditFields are the explicit allowlist of writable fields of the add and
+	// edit actions: AddFields and EditFields override FormFields for their
+	// respective actions when non-empty, and an action without a list is
+	// denied with 403. A belongsToMany property ("tags") is writable only
+	// when the list names it. BeforeScaffold still runs afterwards and may
+	// narrow scaffoldFields per request; on add and edit it cannot add a
+	// field the allowlist does not name.
 	IndexFields   []string
 	ViewFields    []string
 	FormFields    []string
@@ -82,10 +125,21 @@ type Scaffold[E any] struct {
 	// FieldFormatters optionally overrides how a column's value is formatted
 	// for display in index, view, and related tables.
 	FieldFormatters map[string]func(any) string
-	// ScopeQuery optionally restricts or modifies the ORM query on index
-	// (for example, applying authorization.Service.ApplyScope or tenant
-	// filtering). Returning a non-nil error aborts the action with that error.
+	// ScopeQuery optionally restricts or modifies the ORM query of the index
+	// and, unless ScopeMember is set, of every member lookup (view, edit,
+	// delete and LoadAuthorized), for example applying
+	// authorization.Service.ApplyScope or tenant filtering. A record outside
+	// the scope is a 404, exactly as a missing one. Returning a non-nil error
+	// aborts the action with that error; returning a nil query without an
+	// error is ErrNilScope.
 	ScopeQuery func(ctx context.Context, c controller.Controller, q *orm.Query[E]) (*orm.Query[E], error)
+	// ScopeMember optionally replaces ScopeQuery for member lookups (view,
+	// edit, delete and LoadAuthorized), for applications whose member
+	// permissions differ by action. It receives the action being served and
+	// must apply every restriction the lookup needs, tenant filtering
+	// included: ScopeQuery is not applied in addition. Returning a nil query
+	// without an error is ErrNilScope.
+	ScopeMember func(ctx context.Context, ctrl controller.Controller, action string, q *orm.Query[E]) (*orm.Query[E], error)
 	// Authorize optionally checks permission before completing an action
 	// ("index", "view", "add", "edit", "delete"). For "view", "edit", and
 	// "delete", entity is the loaded record; for "add", entity is the new
@@ -103,12 +157,16 @@ type Scaffold[E any] struct {
 	// with the saved *E (including its generated primary key), before any
 	// redirect or JSON response is written.
 	AfterSave func(ctx context.Context, ctrl controller.Controller, action string, entity *E) error
-	// AssociationOptions optionally supplies scoped select options for a
-	// BelongsTo or BelongsToMany association (keyed by association alias, e.g.
-	// "Assignees", "Tags"). Returning a non-nil slice both scopes the form
-	// dropdown AND validates submitted foreign keys / _ids against that slice
-	// so cross-tenant IDs cannot be submitted. Returning (nil, nil) falls back
-	// to the target table's unscoped FindList.
+	// AssociationOptions supplies the choices of a BelongsTo or BelongsToMany
+	// association (keyed by association alias, e.g. "Assignees", "Tags"). The
+	// returned options are exactly the choices the form offers, and submitted
+	// foreign keys and _ids must be among them (422 otherwise). Returning no
+	// options, as (nil, nil) or an empty slice, offers none and rejects every
+	// submitted ID; there is no fallback to the target table's unscoped list.
+	// An add or edit whose field allowlist names an association's foreign key
+	// or belongsToMany property is denied with 403 when AssociationOptions is
+	// nil. Association values that BeforeMarshal injects are validated
+	// against the same options whenever the callback is set.
 	AssociationOptions func(ctx context.Context, ctrl controller.Controller, assoc string) ([]view.Option, error)
 	// Filters declares optional query-string filters rendered as a Bootstrap
 	// filter bar on the index page and applied as validated WHERE clauses on
