@@ -1,0 +1,31 @@
+{
+  "topic": "client",
+  "summary": "Outbound HTTP with an SSRF egress policy: webhooks and third-party APIs.",
+  "imports": [
+    "github.com/gocake-dev/gocake/cakehttp/client"
+  ],
+  "signatures": [
+    {
+      "package": "github.com/gocake-dev/gocake/cakehttp/client",
+      "decls": [
+        "func New(configs ...map[string]any) *Client",
+        "func (c *Client) PostContext(ctx context.Context, rawURL string, data any, opts ...Options) (*Response, error)",
+        "func DefaultEgressPolicy() EgressPolicy",
+        "type EgressPolicy struct {\n\tAllowedHosts []string\n\tAllowedSchemes []string\n\tAllowedCIDRs []netip.Prefix\n\tAllowedPorts []int\n}",
+        "func (p EgressPolicy) ValidateURL(rawURL string) error",
+        "func NewSafeHTTPClient(policy EgressPolicy, opts ...SafeHTTPClientOption) *http.Client",
+        "func WithTimeout(d time.Duration) SafeHTTPClientOption",
+        "var ErrEgressBlocked error"
+      ]
+    }
+  ],
+  "example": "p := client.DefaultEgressPolicy()\np.AllowedSchemes = []string{\"https\"}\np.AllowedPorts = []int{443}\n\nif err := p.ValidateURL(webhookURL); err != nil {\n\treturn err\n}\nhc := client.NewSafeHTTPClient(p,\n\tclient.WithTimeout(5*time.Second))\nresp, err := hc.Do(req.WithContext(ctx))\nif err != nil {\n\treturn err\n}\ndefer resp.Body.Close()\n\nc := client.New(map[string]any{\n\t\"egress_policy\": &p,\n\t\"timeout\":       5 * time.Second,\n})",
+  "notes": [
+    "The import path is github.com/gocake-dev/gocake/cakehttp/client (package client), not cakehttp.",
+    "DefaultEgressPolicy allows public IPs on ports 80 and 443 only and blocks redirects. Loopback, private and link-local addresses are refused unless AllowedCIDRs lists them.",
+    "ValidateURL checks URL syntax, scheme and hostname policy: use it to reject a stored webhook URL early (422). The resolved IPs and the port are enforced at dial time, so DNS rebinding is covered.",
+    "NewSafeHTTPClient returns a plain *http.Client; client.New with \"egress_policy\" gives the framework client the same guard (c.PostContext(ctx, url, body)).",
+    "A refused request fails with errors.Is(err, client.ErrEgressBlocked).",
+    "Always set a timeout and pass the request context."
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "topic": "jobs",
+  "summary": "Durable database-backed background jobs: typed handlers, transactional enqueue, workers.",
+  "imports": [
+    "github.com/gocake-dev/gocake/jobs"
+  ],
+  "signatures": [
+    {
+      "package": "github.com/gocake-dev/gocake/jobs",
+      "decls": [
+        "func EnsureSchema(ctx context.Context, conn *database.Connection) error",
+        "func MigrationSource() *migrations.Source",
+        "func NewRegistry() *Registry",
+        "func Register[P any](r *Registry, kind string, fn func(ctx context.Context, payload P) error)",
+        "func NewQueue(conn *database.Connection, opts ...QueueOption) *Queue",
+        "func (q *Queue) Enqueue(ctx context.Context, kind string, payload any, opts ...EnqueueOption) (int64, error)",
+        "func (q *Queue) EnqueueTx(ctx context.Context, tx *sql.Tx, kind string, payload any, opts ...EnqueueOption) (int64, error)",
+        "func RunAllPending(ctx context.Context, conn *database.Connection, reg *Registry, opts ...WorkerOption) (int, error)",
+        "func RunEmbedded(ctx context.Context, conn *database.Connection, reg *Registry, sched *Scheduler, opts ...WorkerOption) error"
+      ]
+    }
+  ],
+  "example": "reg := jobs.NewRegistry()\njobs.Register(reg, \"email.welcome\", sendWelcome)\nq := jobs.NewQueue(conn)\nid, err := q.Enqueue(ctx, \"email.welcome\", payload)",
+  "notes": [
+    "Create the jobs tables once: jobs.EnsureSchema(ctx, conn) at start-up, or run jobs.MigrationSource() with the application's migrations.",
+    "A handler is func(ctx context.Context, payload P) error for a JSON-serializable P; register every kind before a worker starts. Returning an error retries with backoff; jobs.Discard(err) gives up.",
+    "Transaction boundaries: Enqueue inside conn.Transactional(ctx, func(txCtx) ...) with txCtx, or EnqueueTx with an explicit *sql.Tx, commits or rolls back with the caller's writes. Enqueue outside a transaction commits at once.",
+    "Run workers with cake jobs work (command.AddJobsCommands(c, conn, reg)) or in the server process with jobs.RunEmbedded(ctx, conn, reg, nil).",
+    "Tests drain the queue synchronously: n, err := jobs.RunAllPending(ctx, conn, reg).",
+    "Never start an untracked goroutine for work that must survive a restart."
+  ]
+}

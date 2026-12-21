@@ -1,0 +1,29 @@
+{
+  "topic": "migrations",
+  "summary": "Versioned, reversible, 3-DB portable schema changes and their commands.",
+  "imports": [
+    "github.com/gocake-dev/gocake/migrations"
+  ],
+  "signatures": [
+    {
+      "package": "github.com/gocake-dev/gocake/migrations",
+      "decls": [
+        "func NewSource() *Source",
+        "func (s *Source) Add(version int64, m Migration) *Source",
+        "func (b *BaseMigration) Table(name string, options Options) *Table",
+        "func (t *Table) AddColumn(name, typ string, options Options) *Table",
+        "func (t *Table) AddTimestamps(createdAt, updatedAt string) *Table",
+        "func (t *Table) Create(ctx context.Context) error"
+      ]
+    }
+  ],
+  "example": "type CreateItems struct{ migrations.BaseMigration }\n\nfunc (m *CreateItems) Change(ctx context.Context) error {\n\treturn m.Table(\"items\", nil).\n\t\tAddColumn(\"name\", migrations.TypeString,\n\t\t\tmigrations.Options{\"limit\": 120, \"null\": false}).\n\t\tAddColumn(\"done\", migrations.TypeBoolean,\n\t\t\tmigrations.Options{\"default\": false, \"null\": false}).\n\t\tAddTimestamps(\"created\", \"modified\").\n\t\tCreate(ctx)\n}\n\nreturn migrations.NewSource().\n\tAdd(20260101000000, &CreateItems{})",
+  "notes": [
+    "Register every migration in the application's source (migrations/migrations.go in a generated app) under a unique int64 version, by convention YYYYMMDDHHMMSS; they run in version order.",
+    "Table(name, nil) adds an auto-increment id primary key. Change is reversible: rollback derives the inverse of Create and AddColumn.",
+    "Column types are migrations.TypeString, TypeText, TypeInteger, TypeBoolean, TypeDatetime and the like; options include limit, null and default.",
+    "AddTimestamps(\"created\", \"modified\") adds the columns the ORM fills on save.",
+    "Commands: cake migrations create <Name>, cake migrations migrate, cake migrations status, cake migrations rollback.",
+    "Declare a NOT NULL boolean with a default, or write it with orm.WriteZero (see the orm topic)."
+  ]
+}

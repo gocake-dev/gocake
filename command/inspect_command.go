@@ -129,8 +129,8 @@ func (c *InspectCommand) Description() string {
 	return "Inspect application plugins, routes, controllers, scaffolds, and migrations."
 }
 
-// BuildOptionParser defines --json, --summary, --connection, --openapi and
-// --ts-types.
+// BuildOptionParser defines --json, --summary, --connection, --resource,
+// --openapi and --ts-types.
 func (c *InspectCommand) BuildOptionParser(p *console.OptionParser) *console.OptionParser {
 	return p.SetDescription(c.Description()).AddOptions(
 		console.OptionConfig{
@@ -144,10 +144,14 @@ func (c *InspectCommand) BuildOptionParser(p *console.OptionParser) *console.Opt
 			Help:    "Output a compact summary (<1,500 tokens).",
 		},
 		console.OptionConfig{
-			Name:    "connection",
-			Short:   "c",
-			Default: "default",
-			Help:    "The datasource connection to inspect migrations against.",
+			Name:  "connection",
+			Short: "c",
+			Help:  "The datasource connection to inspect migrations against <comment>(default: default)</comment>.",
+		},
+		console.OptionConfig{
+			Name:  "resource",
+			Short: "r",
+			Help:  "Inspect one controller by registered name, controller name or entity alias (no database is read).",
 		},
 		console.OptionConfig{
 			Name:    "openapi",
@@ -164,7 +168,8 @@ func (c *InspectCommand) BuildOptionParser(p *console.OptionParser) *console.Opt
 
 // Execute builds the inspection report and prints it in JSON, summary, or
 // human-readable table format; with --openapi or --ts-types it prints the
-// contract of the scaffold APIs instead.
+// contract of the scaffold APIs instead, and with --resource it reports one
+// controller only.
 func (c *InspectCommand) Execute(ctx context.Context, args *console.Arguments, io *console.ConsoleIo) (int, error) {
 	asJSON, _ := args.BooleanOption("json")
 	summary, _ := args.BooleanOption("summary")
@@ -172,13 +177,41 @@ func (c *InspectCommand) Execute(ctx context.Context, args *console.Arguments, i
 	if err != nil {
 		return console.CodeError, err
 	}
+	explicitConn := args.HasOption("connection")
 	if connName == "" {
 		connName = "default"
 	}
 	openAPI, _ := args.BooleanOption("openapi")
 	tsTypes, _ := args.BooleanOption("ts-types")
+	var only *resourceSelection
+	if args.HasOption("resource") {
+		query, err := args.Option("resource")
+		if err != nil {
+			return console.CodeError, err
+		}
+		var conflicts []string
+		if summary {
+			conflicts = append(conflicts, "--summary")
+		}
+		if explicitConn {
+			conflicts = append(conflicts, "--connection")
+		}
+		if len(conflicts) > 0 {
+			io.Error("--resource cannot be combined with " + strings.Join(conflicts, ", ") + ".")
+			return console.CodeError, nil
+		}
+		sel, diagnostic := c.selectResource(ctx, query)
+		if diagnostic != "" {
+			io.Error(diagnostic)
+			return console.CodeError, nil
+		}
+		only = sel
+	}
 	if openAPI || tsTypes {
-		return c.executeContract(ctx, io, openAPI, tsTypes, asJSON, summary, connName)
+		return c.executeContract(ctx, io, openAPI, tsTypes, asJSON, summary, explicitConn, only)
+	}
+	if only != nil {
+		return renderInspectResource(only.resource(), asJSON, io)
 	}
 
 	report := c.Inspect(ctx, connName)
@@ -212,8 +245,9 @@ func (c *InspectCommand) Execute(ctx context.Context, args *console.Arguments, i
 
 // executeContract serves --openapi and --ts-types: the raw export on
 // stdout, diagnostics on stderr. The two are exclusive with each other and
-// with --json, --summary and --connection (no database is read).
-func (c *InspectCommand) executeContract(ctx context.Context, io *console.ConsoleIo, openAPI, tsTypes, asJSON, summary bool, connName string) (int, error) {
+// with --json, --summary and --connection (no database is read). With only
+// set, the export is of that one resource.
+func (c *InspectCommand) executeContract(ctx context.Context, io *console.ConsoleIo, openAPI, tsTypes, asJSON, summary, explicitConn bool, only *resourceSelection) (int, error) {
 	flag := "--openapi"
 	if !openAPI {
 		flag = "--ts-types"
@@ -228,7 +262,7 @@ func (c *InspectCommand) executeContract(ctx context.Context, io *console.Consol
 	if summary {
 		conflicts = append(conflicts, "--summary")
 	}
-	if connName != "default" {
+	if explicitConn {
 		conflicts = append(conflicts, "--connection")
 	}
 	if len(conflicts) > 0 {
@@ -236,7 +270,12 @@ func (c *InspectCommand) executeContract(ctx context.Context, io *console.Consol
 		return console.CodeError, nil
 	}
 
-	report := c.inspectContract(ctx)
+	var report InspectReport
+	if only != nil {
+		report = only.contractReport()
+	} else {
+		report = c.inspectContract(ctx)
+	}
 	io.SetOutputAs(console.Raw)
 	if tsTypes {
 		io.Out(strings.TrimSuffix(renderTSTypes(report), "\n"))
@@ -335,7 +374,10 @@ func (c *InspectCommand) inspectPlugins(report *InspectReport) {
 	})
 }
 
-func (c *InspectCommand) inspectRoutes(report *InspectReport) {
+// routeCollection returns the routes to inspect: the collection given to
+// the command, or else the application's. It returns nil when there is
+// none.
+func (c *InspectCommand) routeCollection() *routing.RouteCollection {
 	rc := c.routes
 	if rc == nil && c.app != nil {
 		if provider, ok := c.app.(console.RouteCollectionProvider); ok && provider != nil {
@@ -347,6 +389,11 @@ func (c *InspectCommand) inspectRoutes(report *InspectReport) {
 			}
 		}
 	}
+	return rc
+}
+
+func (c *InspectCommand) inspectRoutes(report *InspectReport) {
+	rc := c.routeCollection()
 	if rc == nil {
 		return
 	}

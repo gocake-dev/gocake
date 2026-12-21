@@ -27,6 +27,7 @@ func TestAddDefaultCommands(t *testing.T) {
 	expected := []string{
 		"version",
 		"inspect",
+		"capabilities show",
 		"server",
 		"dev",
 		"routes",
@@ -65,7 +66,7 @@ func TestAddDefaultCommands(t *testing.T) {
 	if minimal.Has("server") || minimal.Has("dev") || minimal.Has("routes") || minimal.Has("migrations migrate") {
 		t.Errorf("expected nil optional commands to be omitted, got keys: %v", minimal.Keys())
 	}
-	if !minimal.Has("version") || !minimal.Has("inspect") || !minimal.Has("bake model") ||
+	if !minimal.Has("version") || !minimal.Has("inspect") || !minimal.Has("capabilities show") || !minimal.Has("bake model") ||
 		!minimal.Has("deploy check") || !minimal.Has("deploy init") || !minimal.Has("deploy run") {
 		t.Errorf("expected version, inspect, deploy, and bake commands to be registered, got keys: %v", minimal.Keys())
 	}

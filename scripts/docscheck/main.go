@@ -1266,7 +1266,7 @@ func buildLLMsIndex(pages map[string]docPage, baseURL string) string {
 
 	buf.WriteString("\n## Agent Skill\n\n")
 	buf.WriteString("- Official skill: `skills/gocake/SKILL.md` (`github.com/gocake-dev/gocake`)\n")
-	buf.WriteString("- Discovery first: run `go run ./cmd/cake inspect --json` (or `--summary`), scaffold new apps with `gocake new <app>`, run isolated hot-reload with `cake dev`, and verify production readiness with `cake deploy check --strict`.\n")
+	buf.WriteString("- Discovery first: run `go run ./cmd/cake inspect --resource <Name>` for one resource, `go run ./cmd/cake capabilities show <topic>` for the framework API of the installed version, and `go run ./cmd/cake inspect --json` (or `--summary`) for the whole application; scaffold new apps with `gocake new <app>`, run isolated hot-reload with `cake dev`, and verify production readiness with `cake deploy check --strict`.\n")
 	return buf.String()
 }
 

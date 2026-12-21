@@ -88,11 +88,15 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 		"llms-jobs.txt",
 		"llms-realtime.txt",
 		"llms-deploy.txt",
+		"cakehttp.DevCsrfConfig",
+		"GOCAKE_DEV_COOKIE_SUFFIX",
+		"webroot",
 	} {
 		if !strings.Contains(string(agentsData), want) {
 			t.Errorf("AGENTS.md missing %q", want)
 		}
 	}
+	assertAgentWorkflow(t, string(agentsData))
 
 	goModPath := filepath.Join(appDir, "go.mod")
 	goModRaw, err := os.ReadFile(goModPath)
@@ -157,5 +161,40 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 	}
 	if !strings.Contains(string(appGoData), `os.Getenv("APP_FULL_BASE_URL")`) || !strings.Contains(string(appGoData), `os.Getenv("APP_BASE_URL")`) {
 		t.Fatalf("generated application.go should check APP_FULL_BASE_URL with APP_BASE_URL fallback:\n%s", appGoData)
+	}
+}
+
+// assertAgentWorkflow checks the discovery workflow both generated
+// AGENTS.md variants open with, and their size: about 1,000 tokens.
+func assertAgentWorkflow(t *testing.T, agents string) {
+	t.Helper()
+	start := strings.Index(agents, "## Start here")
+	if start < 0 {
+		t.Fatalf("AGENTS.md has no Start here section:\n%s", agents)
+	}
+	if first := strings.Index(agents, "\n## "); first+1 != start {
+		t.Errorf("Start here must be the first section of AGENTS.md")
+	}
+	for _, want := range []string{
+		"go run ./cmd/cake inspect --resource Items --json",
+		"go run ./cmd/cake capabilities show scaffold",
+		"go run ./cmd/cake inspect --summary",
+		"go test ./...",
+		"| CRUD | `capabilities show scaffold`, `migrations` |",
+		"| JWT and ownership | `capabilities show auth`, `scaffold` |",
+		"| Boolean/zero updates | `capabilities show orm` |",
+		"| Webhooks and outbound HTTP | `capabilities show client` |",
+		"| Validation and status codes | `capabilities show errors` |",
+		"| Frontend integration | `cake inspect --openapi`, `cake inspect --ts-types` |",
+		"before searching module-cache source",
+		"s.Writes",
+		"read-only",
+	} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("AGENTS.md missing %q", want)
+		}
+	}
+	if len(agents) > 4000 {
+		t.Errorf("AGENTS.md is %d bytes, want at most 4000 (about 1,000 tokens)", len(agents))
 	}
 }

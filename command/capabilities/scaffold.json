@@ -1,0 +1,38 @@
+{
+  "topic": "scaffold",
+  "summary": "CRUD and JSON REST controllers from an orm.Table: writes, field allowlists, scoping, hooks.",
+  "imports": [
+    "github.com/gocake-dev/gocake/scaffold",
+    "github.com/gocake-dev/gocake/authorization"
+  ],
+  "signatures": [
+    {
+      "package": "github.com/gocake-dev/gocake/scaffold",
+      "decls": [
+        "func New[E any](table *orm.Table[E]) *Scaffold[E]",
+        "func NewAPI[E any](table *orm.Table[E]) *Scaffold[E]",
+        "func OptionsFromList(entries []orm.ListEntry) []view.Option",
+        "func (s *Scaffold[E]) ScopedFind(ctx context.Context, ctrl controller.Controller) (*orm.Query[E], error)",
+        "func (s *Scaffold[E]) LoadAuthorized(ctx context.Context, ctrl controller.Controller, action string, id any) (*E, error)",
+        "const AllowAdd, AllowEdit, AllowDelete, AllowAllWrites WriteActions",
+        "type Scaffold[E any] struct {\n\tWrites WriteActions\n\tAllowPublicWrites bool\n\tFormFields, AddFields, EditFields []string\n\tReadAssociations []string\n\tDeleteNoContent, StrictJSON bool\n\tScopeQuery func(context.Context, controller.Controller, *orm.Query[E]) (*orm.Query[E], error)\n\tScopeMember func(context.Context, controller.Controller, string, *orm.Query[E]) (*orm.Query[E], error)\n\tAuthorize func(context.Context, controller.Controller, string, *E) error\n\tBeforeMarshal func(context.Context, controller.Controller, string, map[string]any) error\n\tAfterSave func(context.Context, controller.Controller, string, *E) error\n\tAssociationOptions func(context.Context, controller.Controller, string) ([]view.Option, error)\n}"
+      ]
+    },
+    {
+      "package": "github.com/gocake-dev/gocake/authorization",
+      "decls": [
+        "func BindScaffold[E any](s *scaffold.Scaffold[E], policy *RolePermissionPolicy, key string, ownerField string, opts ...BindScaffoldOption[E])"
+      ]
+    }
+  ],
+  "example": "s := scaffold.NewAPI(items)\ns.Writes = scaffold.AllowAllWrites\ns.FormFields = []string{\"name\", \"done\"}\ns.StrictJSON = true\ns.DeleteNoContent = true\nauthorization.BindScaffold(s, policy, \"items\", \"owner_id\")",
+  "notes": [
+    "Embed *scaffold.Scaffold[E] in the controller. NewAPI always answers JSON; New serves HTML and JSON on Accept or .json.",
+    "Writes are opt-in: add/edit/delete answer 403 without Writes, a field allowlist and Authorize (or AllowPublicWrites).",
+    "AddFields/EditFields override FormFields per action. The primary key, created/modified and hidden fields are never writable.",
+    "BindScaffold installs ScopeQuery, ScopeMember and Authorize from the policy and stamps ownerField from the identity on add; it does not enable writes.",
+    "Associations: reads load only ReadAssociations aliases. A writable foreign key or belongsToMany property needs AssociationOptions; a value outside its choices is 422.",
+    "JSON: index {\"items\":[],\"paging\":{}}, view/add(201)/edit {\"item\":{}}, delete {\"deleted\":true} or 204 with DeleteNoContent, validation 422 {\"errors\":{field:{rule:message}}}. StrictJSON refuses unknown or unwritable properties (422).",
+    "Routes: routing.Resources via b.Resources(\"Items\", routing.ResourceOptions{ID: routing.IDPattern}, nil). Custom actions reuse the scope with ScopedFind and LoadAuthorized."
+  ]
+}

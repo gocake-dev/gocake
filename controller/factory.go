@@ -250,45 +250,67 @@ func (f *Factory) Inspect() []Info {
 	}
 	out := make([]Info, 0, len(names))
 	for _, name := range names {
-		plugin, rest, found := strings.Cut(name, ".")
-		if !found {
-			plugin = ""
-			rest = name
+		if info, ok := f.InspectOne(name); ok {
+			out = append(out, info)
 		}
-		prefix := ""
-		if idx := strings.LastIndex(rest, "/"); idx >= 0 {
-			prefix = rest[:idx]
-		}
-		info := Info{
-			Name:   name,
-			Plugin: plugin,
-			Prefix: prefix,
-		}
-		ctor := f.controllers[name]
-		if ctor != nil {
-			if ctrl := ctor(); ctrl != nil {
-				info.Type = fmt.Sprintf("%T", ctrl)
-				info.Actions = ActionNames(ctrl)
-				if sd, ok := ctrl.(ScaffoldDescriber); ok {
-					if meta, hasMeta := sd.ScaffoldMetadata(); hasMeta {
-						for _, action := range info.Actions {
-							if slices.Contains(scaffoldActionNames, action) {
-								meta.OverriddenActions = append(meta.OverriddenActions, action)
-							}
-						}
-						if _, dynamic := ctrl.(interface {
-							BeforeScaffold(ctx context.Context, action string) (bool, error)
-						}); dynamic {
-							meta.HasDynamicFields = true
-						}
-						info.Scaffold = &meta
-					}
-				}
-			}
-		}
-		out = append(out, info)
 	}
 	return out
+}
+
+// InspectOne constructs the controller registered under exactly name and
+// returns the metadata Inspect reports for it. No other controller is
+// constructed. It returns false when no controller is registered as name.
+func (f *Factory) InspectOne(name string) (Info, bool) {
+	if f == nil {
+		return Info{}, false
+	}
+	ctor, ok := f.controllers[name]
+	if !ok {
+		return Info{}, false
+	}
+	plugin, rest, found := strings.Cut(name, ".")
+	if !found {
+		plugin = ""
+		rest = name
+	}
+	prefix := ""
+	if idx := strings.LastIndex(rest, "/"); idx >= 0 {
+		prefix = rest[:idx]
+	}
+	info := Info{
+		Name:   name,
+		Plugin: plugin,
+		Prefix: prefix,
+	}
+	if ctor == nil {
+		return info, true
+	}
+	ctrl := ctor()
+	if ctrl == nil {
+		return info, true
+	}
+	info.Type = fmt.Sprintf("%T", ctrl)
+	info.Actions = ActionNames(ctrl)
+	sd, ok := ctrl.(ScaffoldDescriber)
+	if !ok {
+		return info, true
+	}
+	meta, hasMeta := sd.ScaffoldMetadata()
+	if !hasMeta {
+		return info, true
+	}
+	for _, action := range info.Actions {
+		if slices.Contains(scaffoldActionNames, action) {
+			meta.OverriddenActions = append(meta.OverriddenActions, action)
+		}
+	}
+	if _, dynamic := ctrl.(interface {
+		BeforeScaffold(ctx context.Context, action string) (bool, error)
+	}); dynamic {
+		meta.HasDynamicFields = true
+	}
+	info.Scaffold = &meta
+	return info, true
 }
 
 // ActionNames returns the sorted list of routable action names declared on c.
