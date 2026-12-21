@@ -2,6 +2,7 @@ package scaffold_test
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -9,9 +10,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gocake-dev/gocake/cakehttp"
 	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/datasource"
 	"github.com/gocake-dev/gocake/internal/testdb"
 	"github.com/gocake-dev/gocake/orm"
@@ -459,5 +462,89 @@ func TestScaffoldFlatAssociationKeyAllowedWithVirtualField(t *testing.T) {
 	meta, ok := s.ScaffoldMetadata()
 	if !ok || len(meta.Associations) != 1 || meta.Associations[0].FlatIDsKey != "tag_ids" {
 		t.Fatalf("expected FlatIDsKey=\"tag_ids\" despite virtual field, got %+v", meta.Associations)
+	}
+}
+
+type strictTemporalEntity struct {
+	orm.Entity
+	ID        int                `json:"id"`
+	ExpiresAt *time.Time         `json:"expires_at"`
+	CheckedAt sql.NullTime       `json:"checked_at"`
+	ShiftAt   database.TimeOfDay `json:"shift_at"`
+}
+
+type strictTemporalController struct {
+	controller.BaseController
+	*scaffold.Scaffold[strictTemporalEntity]
+}
+
+// TestScaffoldStrictJSONPreservesStoredTemporalAndNullFields verifies that
+// rejected container payloads against *time.Time, sql.NullTime, and
+// database.TimeOfDay return 422 invalidType and preserve the stored DB values.
+func TestScaffoldStrictJSONPreservesStoredTemporalAndNullFields(t *testing.T) {
+	connName := "strict_temporal_" + strings.ReplaceAll(t.Name(), "/", "_")
+	cfg, err := datasource.ParseDSN(testdb.New(t, "sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	datasource.Drop(connName)
+	if err := datasource.SetConfig(connName, cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { datasource.Drop(connName) })
+	tbl := orm.NewTable[strictTemporalEntity](orm.TableConfig{Alias: "Schedules", Table: "schedules", Connection: connName})
+	conn, err := tbl.Connection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Execute(context.Background(), `CREATE TABLE schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, expires_at DATETIME NULL, checked_at DATETIME NULL, shift_at TIME NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Execute(context.Background(), `INSERT INTO schedules (id, expires_at, checked_at, shift_at) VALUES (1, '2026-06-01 12:00:00', '2026-06-02 15:30:00', '09:15:00')`); err != nil {
+		t.Fatal(err)
+	}
+	routes := routing.NewRouteCollection()
+	routing.NewRouteBuilder(routes, "/", nil).Scope("/api/v1", nil, func(v1 *routing.RouteBuilder) {
+		v1.Resources("Schedules", routing.ResourceOptions{ID: routing.IDPattern}, nil)
+	})
+	factory := controller.NewFactory().Register("Schedules", func() controller.Controller {
+		s := scaffold.NewAPI(tbl)
+		s.Writes = scaffold.AllowAllWrites
+		s.AllowPublicWrites = true
+		s.StrictJSON = true
+		s.FormFields = []string{"expires_at", "checked_at", "shift_at"}
+		return &strictTemporalController{Scaffold: s}
+	})
+	srv := cakehttp.NewServer(&headlessApp{routes: routes, controllers: factory}, cakehttp.ServerConfig{}, slog.New(slog.DiscardHandler))
+
+	wantExpires := time.Date(2026, time.June, 1, 12, 0, 0, 0, time.UTC)
+	wantChecked := time.Date(2026, time.June, 2, 15, 30, 0, 0, time.UTC)
+	wantShift := database.NewTimeOfDay(9, 15, 0, 0)
+
+	for _, tc := range []struct{ body, field string }{
+		{`{"expires_at":{}}`, "expires_at"},
+		{`{"checked_at":{"year":2026,"month":5,"day":1}}`, "checked_at"},
+		{`{"checked_at":{}}`, "checked_at"},
+		{`{"shift_at":{"hour":10}}`, "shift_at"},
+		{`{"shift_at":["10:00"]}`, "shift_at"},
+	} {
+		rec := serveJSON(srv, http.MethodPatch, "/api/v1/schedules/1", "application/json", tc.body)
+		want := `{"errors":{"` + tc.field + `":{"invalidType":`
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("PATCH %s = %d %s, want 422 %s", tc.body, rec.Code, rec.Body.String(), want)
+		}
+		got, err := tbl.Get(context.Background(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.ExpiresAt == nil || !got.ExpiresAt.Equal(wantExpires) {
+			t.Errorf("after PATCH %s: expires_at = %v, want %v", tc.body, got.ExpiresAt, wantExpires)
+		}
+		if !got.CheckedAt.Valid || !got.CheckedAt.Time.Equal(wantChecked) {
+			t.Errorf("after PATCH %s: checked_at = %+v, want %v", tc.body, got.CheckedAt, wantChecked)
+		}
+		if got.ShiftAt != wantShift {
+			t.Errorf("after PATCH %s: shift_at = %+v, want %+v", tc.body, got.ShiftAt, wantShift)
+		}
 	}
 }

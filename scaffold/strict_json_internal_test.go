@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/database/schema"
 )
 
@@ -54,8 +55,14 @@ func TestScalarAcceptsTemporalAndSQLNull(t *testing.T) {
 		{"sql.NullInt64 object", reflect.TypeFor[sql.NullInt64](), schema.TypeInteger, map[string]any{}, false},
 		{"sql.NullString object", reflect.TypeFor[sql.NullString](), schema.TypeString, map[string]any{"a": 1}, false},
 		{"sql.NullTime empty object", reflect.TypeFor[sql.NullTime](), schema.TypeDatetime, map[string]any{}, false},
-		{"sql.NullTime valid parts", reflect.TypeFor[sql.NullTime](), schema.TypeDatetime, map[string]any{"year": 2026, "month": 5, "day": 1}, true},
+		{"sql.NullTime parts object", reflect.TypeFor[sql.NullTime](), schema.TypeDatetime, map[string]any{"year": 2026, "month": 5, "day": 1}, false},
 		{"sql.Null[int] array", reflect.TypeFor[sql.Null[int]](), schema.TypeInteger, []any{1}, false},
+		{"sql.Null[[]byte] array", reflect.TypeFor[sql.Null[[]byte]](), schema.TypeBinary, []any{1}, false},
+		{"sql.Null[any] object", reflect.TypeFor[sql.Null[any]](), schema.TypeString, map[string]any{"k": "v"}, false},
+		{"database.TimeOfDay object", reflect.TypeFor[database.TimeOfDay](), schema.TypeTime, map[string]any{"hour": 10}, false},
+		{"database.TimeOfDay array", reflect.TypeFor[database.TimeOfDay](), schema.TypeTime, []any{"10:00"}, false},
+		{"database.Date valid parts", reflect.TypeFor[database.Date](), schema.TypeDate, map[string]any{"year": 2026, "month": 5, "day": 1}, true},
+		{"database.Date empty object", reflect.TypeFor[database.Date](), schema.TypeDate, map[string]any{}, false},
 	}
 	for _, tc := range cases {
 		if got := scalarAccepts(tc.typ, tc.colType, tc.val); got != tc.want {
