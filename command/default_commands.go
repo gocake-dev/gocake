@@ -13,6 +13,7 @@ import (
 // c and returns c for fluent chaining:
 //   - version
 //   - inspect
+//   - capabilities show
 //   - server, dev (when app != nil)
 //   - routes (when routes != nil)
 //   - migrations migrate, migrations status, migrations rollback (when migrationSource != nil)
@@ -35,7 +36,8 @@ func AddDefaultCommands(
 		migrations.PluginMigrations(plugins, migrationSource)
 	}
 	c.Add("version", &VersionCommand{}).
-		Add("inspect", NewInspectCommand(app, routes, migrationSource))
+		Add("inspect", NewInspectCommand(app, routes, migrationSource)).
+		Add("capabilities show", NewCapabilitiesCommand())
 	if app != nil {
 		c.Add("server", NewServerCommand(app)).
 			Add("dev", NewDevCommand())

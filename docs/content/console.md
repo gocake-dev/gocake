@@ -66,8 +66,8 @@ func (App) Console(commands *console.CommandCollection) *console.CommandCollecti
 
 ## Registering All Default Application Commands
 
-Use `command.AddDefaultCommands` to register `version`, `inspect`, `server`,
-`dev`, `routes`, `migrations migrate`/`status`/`rollback`/`create`, and every
+Use `command.AddDefaultCommands` to register `version`, `inspect`,
+`capabilities show`, `server`, `dev`, `routes`, `migrations migrate`/`status`/`rollback`/`create`, and every
 `bake *` command in a single call:
 
 ```go
@@ -104,6 +104,87 @@ is reachable, or declared migration versions cleanly when offline):
 Both exports are deterministic, read no database, write only to stdout
 (redirect them to a file), and cannot be combined with each other or with
 `--json`, `--summary` or `--connection`.
+
+### One resource (`cake inspect --resource`)
+
+`cake inspect --resource <name>` (short `-r`) reports a single controller
+instead of the whole application:
+
+```bash
+cake inspect --resource Items --json
+cake inspect -r Items
+cake inspect --resource Admin/Suppliers --json
+cake inspect --resource Billing.Admin/Subscriptions --json
+cake inspect -r Items --openapi
+```
+
+The name is resolved in this order, and never guessed:
+
+1. the exact registered name (`controller.Factory.Names()`), for which only
+   that controller is constructed (`controller.Factory.InspectOne`);
+2. the full or final controller name without regard to case (`items`);
+3. a unique entity or table alias (`item`).
+
+An unknown or ambiguous name exits with `console.CodeError`, prints nothing
+on stdout and lists the sorted candidates on stderr.
+
+With `--json` the command prints a `command.InspectResource`:
+`schemaVersion`, `gocakeVersion`, `name`, `type`, `entity` (name, table,
+alias, primary key and the serialized fields in declaration order, each with
+the write actions that may set it), `routes` (one record per method, sorted
+by URI; a route whose controller or action comes from the URL keeps its
+placeholder and is marked `dynamic`), `customActions`, `scaffold` (the
+effective `addFields`, `editFields`, `writes`, filters, installed hooks,
+`allowPublicWrites`, `readAssociations`, `deleteNoContent`, `strictJSON`),
+`associations` and `warnings`. A controller without a scaffold has
+`"entity": null` and `"scaffold": null`; empty collections are `[]`.
+
+| Warning | Meaning |
+|---|---|
+| `writes_disabled` | No write action is served: the scaffold is read-only. |
+| `public_writes` | `AllowPublicWrites` serves writes without `Authorize`. |
+| `missing_association_options` | A writable association has no `AssociationOptions`; writing it answers 403. |
+| `dynamic_fields` | Custom fields or a `BeforeScaffold` hook may change the fields per request. |
+| `custom_action_override` | The controller declares a scaffold action itself. |
+
+Without `--json` the output is a compact text form of under 800 tokens.
+`--resource` composes with `--openapi` and `--ts-types`, which then describe
+that resource only. It reads routes and controllers alone: no datasource is
+looked up, no connection is opened and no database file is created, so it
+works while the database is down. It cannot be combined with `--summary` or
+`--connection`.
+
+## Framework Reference (`cake capabilities show`)
+
+`cake capabilities show` prints the framework API that matches the installed
+GoCake version, from data embedded in the binary: no source is scanned and
+no network or database is used, and the command works without an
+application.
+
+```bash
+cake capabilities show            # the seven topics, one line each
+cake capabilities show scaffold   # one topic
+cake capabilities show all        # every declared name, by topic
+cake capabilities show auth --json
+```
+
+| Topic | Covers |
+|---|---|
+| `scaffold` | `scaffold.NewAPI`, `Writes`, `FormFields`, `StrictJSON`, `DeleteNoContent`, the hook signatures, `ScopedFind`, `LoadAuthorized`, `authorization.BindScaffold` |
+| `orm` | `orm.Table[E]`, `Find`, `Where`, `Get`, `NewEntity`, `PatchEntity`, `Save`, `SaveOrFail`, `orm.WriteZero`, hydration snapshots |
+| `auth` | `authentication.NewJWTFlow`, `Login`, `Refresh`, `Logout`, `IdentityEntity`, `RequireIdentity`, `RequireAuthController`, `EnsureTokenSchema`, `authorization.NewRolePermissionPolicy` |
+| `migrations` | `migrations.NewSource`, `BaseMigration`, `Table`, `AddColumn`, `AddTimestamps`, `Create` |
+| `client` | `github.com/gocake-dev/gocake/cakehttp/client`: `DefaultEgressPolicy`, `ValidateURL`, `NewSafeHTTPClient`, `WithTimeout`, `ErrEgressBlocked` |
+| `jobs` | `EnsureSchema`, `NewRegistry`, `Register`, `NewQueue`, `Enqueue`, `EnqueueTx`, `RunAllPending`, `RunEmbedded` |
+| `errors` | `RespondJSON`, `RespondJSONError`, `cakehttp.BindJSON`, `WithDisallowUnknownFields`, `validation.NewFailedError`, `NewFieldError` |
+
+A topic lists its imports, the exact Go declarations, a usage example and
+the defaults worth knowing, in under 800 tokens; `--json` prints the same as
+`schemaVersion`, `gocakeVersion`, `topic`, `summary`, `imports`,
+`signatures`, `example` and `notes`. An unknown topic exits with
+`console.CodeError` and names the valid topics on stderr. The declarations
+are checked against the framework source with `go/parser`, and the examples
+are quoted from compiled samples, on every test run.
 
 ## Hot-Reload Development Server (`cake dev`)
 

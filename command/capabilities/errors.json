@@ -1,0 +1,41 @@
+{
+  "topic": "errors",
+  "summary": "JSON responses, strict request binding, validation errors and HTTP status codes.",
+  "imports": [
+    "github.com/gocake-dev/gocake/controller",
+    "github.com/gocake-dev/gocake/cakehttp",
+    "github.com/gocake-dev/gocake/validation"
+  ],
+  "signatures": [
+    {
+      "package": "github.com/gocake-dev/gocake/controller",
+      "decls": [
+        "func (c *BaseController) RespondJSON(status int, payload any) error",
+        "func (c *BaseController) RespondJSONError(status int, message string) error"
+      ]
+    },
+    {
+      "package": "github.com/gocake-dev/gocake/cakehttp",
+      "decls": [
+        "func BindJSON[T any](req *ServerRequest, opts ...BindJSONOption) (T, error)",
+        "func WithDisallowUnknownFields() BindJSONOption"
+      ]
+    },
+    {
+      "package": "github.com/gocake-dev/gocake/validation",
+      "decls": [
+        "func NewFailedError(errs Errors) *FailedError",
+        "func NewFieldError(field, rule, message string) *FailedError"
+      ]
+    }
+  ],
+  "example": "input, err := cakehttp.BindJSON[CreateItem](\n\tc.Request(), cakehttp.WithDisallowUnknownFields())\nif err != nil {\n\treturn err\n}\nif input.Name == \"\" {\n\treturn validation.NewFieldError(\n\t\t\"name\", \"required\", \"Name is required.\")\n}\nreturn c.RespondJSON(http.StatusCreated, input)",
+  "notes": [
+    "RespondJSON writes payload with the status (0 is 200; 204 sends no body). RespondJSONError writes {\"error\": message} with a 4xx or 5xx status.",
+    "BindJSON errors carry their status: 400 for a malformed or empty body or an unknown field, 413 for an oversized one. Return them unchanged.",
+    "Returning a *validation.FailedError answers 422 {\"errors\":{field:{rule:message}}}, the shape of the scaffold's own validation failures.",
+    "Scaffold validation: a failed validator or application rule on add/edit is that same 422; a missing row is 404 {\"error\":...}; a disabled or unauthorized write is 403.",
+    "Any other returned error is rendered by the cakeerror middleware (cakeerror.Config{RenderJSON: true} in a headless app) as {\"message\",\"url\",\"code\"} with the error's status, 500 when it has none. Use cakehttp.NewNotFoundError, cakehttp.NewForbiddenError and the like.",
+    "An action that answers itself must return nil after RespondJSON."
+  ]
+}

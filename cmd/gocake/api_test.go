@@ -49,6 +49,12 @@ func TestNewAPIGeneratesHeadlessProject(t *testing.T) {
 	if strings.Contains(string(agentsBytes), "webroot") || !strings.Contains(string(agentsBytes), "headless JSON API") {
 		t.Fatalf("unexpected AGENTS.md for --api app:\n%s", agentsBytes)
 	}
+	for _, webOnly := range []string{"templates/", "DevCsrfConfig", "cake dev"} {
+		if strings.Contains(string(agentsBytes), webOnly) {
+			t.Errorf("AGENTS.md of a headless app mentions %q", webOnly)
+		}
+	}
+	assertAgentWorkflow(t, string(agentsBytes))
 	var helpOut, helpErr bytes.Buffer
 	if code := run([]string{"gocake", "new", "--help"}, &helpOut, &helpErr); code != 0 || !strings.Contains(helpOut.String(), "--api") {
 		t.Fatalf("new --help missing --api flag: code=%d out=%s", code, helpOut.String())

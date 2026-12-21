@@ -1,44 +1,60 @@
 # [[.AppName]] — Headless GoCake JSON API
 
-This project is a **pure headless JSON API** built on `github.com/gocake-dev/gocake`.
+This project is a **pure headless JSON API** built on `github.com/gocake-dev/gocake`: no HTML templates, sessions or CSRF.
+
+## Start here
+
+Use the application's installed GoCake version as the API reference.
+
+1. Existing resource:
+   `go run ./cmd/cake inspect --resource Items --json`
+2. Load only the relevant reference:
+   `go run ./cmd/cake capabilities show scaffold` (or `orm`, `auth`, `migrations`, `client`, `jobs`, `errors`)
+3. For an unfamiliar application:
+   `go run ./cmd/cake inspect --summary`
+4. Verify:
+   `go vet ./... && go test ./...`
+
+| Task | Reference |
+|---|---|
+| CRUD | `capabilities show scaffold`, `migrations` |
+| JWT and ownership | `capabilities show auth`, `scaffold` |
+| Boolean/zero updates | `capabilities show orm` |
+| Webhooks and outbound HTTP | `capabilities show client` |
+| Validation and status codes | `capabilities show errors` |
+| Frontend integration | `cake inspect --openapi`, `cake inspect --ts-types` |
+
+Use these installed references before searching module-cache source. For advanced cases load the GoCake skill (`skills/gocake/SKILL.md` in `github.com/gocake-dev/gocake`), read `llms.txt`, then only the matching `llms-<topic>.txt` slice.
 
 ## Structure
-- `application.go` — Middleware stack (`RequestID`, `CORS`, `SecurityHeaders`, `Health`, template-free JSON `cakeerror`, `Routing`, `BodyParser`) and controller registration.
-- `config/routes.go` — `/api/v1` REST routes via `routing.Resources`.
-- `model/` — ORM entities, validators, application rules (`OnBuildRules`), timestamps, and soft-delete behaviors.
-- `controller/` — Thin controllers embedding `*scaffold.Scaffold[E]` (`scaffold.NewAPI`), delegating business transactions to `model/`.
-- `migrations/` — Portable 3-DB schema migrations (`SQLite`, `PostgreSQL`, `MySQL`).
+
+- `application.go`: middleware stack (`RequestID`, `CORS`, `SecurityHeaders`, `Health`, template-free JSON `cakeerror`, `Routing`, `BodyParser`) and controller registration.
+- `config/routes.go`: `/api/v1` REST routes via `routing.Resources`.
+- `model/`: ORM entities, validators, application rules (`OnBuildRules`), timestamps.
+- `controller/`: thin controllers embedding `*scaffold.Scaffold[E]` (`scaffold.NewAPI`); business transactions live in `model/`.
+- `migrations/`: portable 3-DB schema migrations (SQLite, PostgreSQL, MySQL).
 
 ## Commands
+
 - `go run ./cmd/cake migrations migrate`
 - `go run ./cmd/cake routes`
-- `go run ./cmd/cake inspect --summary`
-- `go vet ./... && go test -race ./...`
+- `go run ./cmd/cake inspect --openapi > openapi.json`
 
-## Scaffold Writes Are Opt-In
+## Scaffold writes are opt-in
 
-`controller/items_controller.go` starts **read-only**: index and view are served, while add, edit, and delete answer `403` until the scaffold enables them. Nothing is writable by accident.
+`controller/items_controller.go` starts **read-only**: add, edit and delete answer `403` until the scaffold sets all three:
 
-To enable writes, set all three on the scaffold:
-
-1. `s.Writes` — the actions to serve (`scaffold.AllowAdd`, `scaffold.AllowEdit`, `scaffold.AllowDelete`, or `scaffold.AllowAllWrites`).
-2. `s.FormFields` (or `s.AddFields` / `s.EditFields`) — the explicit list of fields a request may set. Already set to `name`, `done`.
-3. `s.Authorize` — who may do what. Add authentication first (`authentication.NewWebProvider` / `authentication.NewBearerProvider`), then:
+1. `s.Writes` (`scaffold.AllowAdd`, `AllowEdit`, `AllowDelete` or `AllowAllWrites`).
+2. `s.FormFields` (or `AddFields` / `EditFields`): the fields a request may set. Already `name`, `done`.
+3. `s.Authorize`: who may do what, after adding authentication (`capabilities show auth`).
 
 ```go
 s.Writes = scaffold.AllowAllWrites
 s.Authorize = func(ctx context.Context, c controller.Controller, action string, item *model.Item) error {
-	// return an error (for example cakehttp.NewForbiddenError) unless the
-	// signed-in user may perform action on item
-	return nil
+	return nil // or an error such as cakehttp.NewForbiddenError
 }
 ```
 
-**Local demo only — never deploy this:** to try CRUD on your own machine without sign-in, opt into public writes explicitly instead of `Authorize`:
+**Local demo only, never deploy:** `s.AllowPublicWrites = true` serves the enabled writes to anyone, without `Authorize`.
 
-```go
-s.Writes = scaffold.AllowAllWrites
-s.AllowPublicWrites = true // anyone who can reach the server can write
-```
-
-Also opt-in: `s.ReadAssociations` (which associations the pages load and show) and `s.AssociationOptions` (the choices a form offers for an association; required once `FormFields` names a foreign key or a belongsToMany property). Update `application_test.go` when you enable writes: it asserts the read-only default.
+Also opt-in: `s.ReadAssociations` and `s.AssociationOptions` (required once `FormFields` names a foreign key or a belongsToMany property). Update `application_test.go` when you enable writes: it asserts the read-only default.

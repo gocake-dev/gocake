@@ -2,71 +2,68 @@
 
 A GoCake web & JSON API application.
 
-## Project Layout
+## Start here
 
-- `application.go`: Application bootstrap, DI wiring, middleware pipeline, and CLI commands (`command.AddDefaultCommands`)
-- `cmd/cake/main.go`: CLI entrypoint (`go run ./cmd/cake ...`)
-- `config/routes.go`: HTTP routes and scoped middleware (`csrf`)
-- `migrations/`: Versioned schema migrations (`migrations.Source()`)
-- `model/`: ORM entities and tables (`*orm.Table[E]`)
-- `controller/`: HTTP controllers (action controllers and `*scaffold.Scaffold[E]` controllers)
-- `templates/`: Go `html/template` layouts and action templates (Bootstrap 5)
-- `webroot/`: Static assets served from `/` (e.g. `webroot/css/style.css`)
+Use the application's installed GoCake version as the API reference.
 
-## Common Commands
+1. Existing resource:
+   `go run ./cmd/cake inspect --resource Items --json`
+2. Load only the relevant reference:
+   `go run ./cmd/cake capabilities show scaffold` (or `orm`, `auth`, `migrations`, `client`, `jobs`, `errors`)
+3. For an unfamiliar application:
+   `go run ./cmd/cake inspect --summary`
+4. Verify:
+   `go test ./...`
+
+| Task | Reference |
+|---|---|
+| CRUD | `capabilities show scaffold`, `migrations` |
+| JWT and ownership | `capabilities show auth`, `scaffold` |
+| Boolean/zero updates | `capabilities show orm` |
+| Webhooks and outbound HTTP | `capabilities show client` |
+| Validation and status codes | `capabilities show errors` |
+| Frontend integration | `cake inspect --openapi`, `cake inspect --ts-types` |
+
+Use these installed references before searching module-cache source. For advanced cases load the GoCake skill (`skills/gocake/SKILL.md` in `github.com/gocake-dev/gocake`), read `llms.txt`, then only the matching slice: `llms-scaffold.txt`, `llms-orm.txt`, `llms-auth.txt`, `llms-jobs.txt`, `llms-realtime.txt`, `llms-deploy.txt`.
+
+## Layout
+
+- `application.go`: bootstrap, middleware, CLI commands (`command.AddDefaultCommands`)
+- `config/routes.go`: routes and scoped middleware (`csrf`)
+- `migrations/`, `model/` (`*orm.Table[E]`), `controller/` (actions and `*scaffold.Scaffold[E]`)
+- `templates/` (Go `html/template`, Bootstrap 5), `webroot/` (static assets)
+
+## Commands
 
 ```bash
-go run ./cmd/cake dev               # Hot-reloading dev server with worktree isolation & auto-port
-go run ./cmd/cake inspect --summary # Compact app topology (plugins, routes, controllers, scaffolds, migrations)
-go run ./cmd/cake inspect --json    # Machine-readable JSON topology report
-go run ./cmd/cake routes            # Route table & collision check
+go run ./cmd/cake dev                 # hot reload, free port, worktree isolation
+go run ./cmd/cake routes              # route table and collision check
 go run ./cmd/cake migrations migrate
-go test ./...
 ```
 
-## GoCake Agent Skill & Topic-Sliced Docs
+## Rules
 
-Load the official GoCake skill (`skills/gocake/SKILL.md` in `github.com/gocake-dev/gocake`) and read `llms.txt` first, then load ONLY the topic slice matching your task instead of `llms-full.txt`:
+1. **Scaffold before custom CRUD**: embed `*scaffold.Scaffold[E]` (`scaffold.NewAPI` for JSON) and configure its hooks; override single actions or templates only where needed.
+2. **`authentication` presets, not custom middleware**: `authentication.NewWebProvider`, `NewBearerProvider`, `NewPrefixRouterProvider`, `authorization.DefaultUnauthorizedHandler`.
+3. **Inspect before guessing**: `cake inspect` and `cake routes check <url>` show routes, collisions, scaffold hooks and pending migrations.
+4. **Schema changes are migrations**: `go run ./cmd/cake migrations create <Name>`; `go run ./cmd/cake bake all <Table>` when graduating from scaffolds.
+5. **Keep dev isolation and CSRF wiring**: `cake dev` writes `tmp/dev-server.json` and isolates `DATABASE_URL`, `tmp/security-salt` and `GOCAKE_DEV_COOKIE_SUFFIX`. Keep `utility.LoadOrCreateDevSalt("tmp/security-salt")` and `cakehttp.DevCsrfConfig(...)`; never hardcode secrets or cookie names. HTML forms post the CSRF token of the `csrf` route middleware.
 
-- `llms-scaffold.txt`: `gocake new`, `*scaffold.Scaffold[E]`, `cake bake`, routing, controllers, views, forms, validation
-- `llms-orm.txt`: `orm`, `database`, query builder, associations, behaviors, application rules, migrations, pagination
-- `llms-auth.txt`: `authentication`, OAuth2+PKCE, `TokenStore`, `FlowService`, `authorization`, CSRF, rate limiting
-- `llms-jobs.txt`: `jobs` queue, cron `Scheduler`, `RunEmbedded`, `mailer` HTTP transports & `DeliverLater`
-- `llms-realtime.txt`: `realtime.Hub`, Memory/Postgres/DBPoll brokers, SSE, hardened `coder/websocket`
-- `llms-deploy.txt`: `deploy check/init/run`, `/healthz` & `/readyz`, `TrustedProxies`, `cake inspect`, `cake dev`
+## Scaffold writes are opt-in
 
-## GoCake Anti-Reinvention Rules
+`controller/items_controller.go` starts **read-only**: add, edit and delete answer `403` until the scaffold sets all three:
 
-1. **Use `scaffold.Scaffold[E]` before writing custom CRUD**: Embed `*scaffold.Scaffold[E]` (or `scaffold.NewAPI[E]` for JSON APIs) and configure `ScopeQuery`, `Authorize`, `BeforeMarshal`, `AfterSave`, `AssociationOptions`, and `Filters` instead of hand-writing boilerplate Index/View/Add/Edit/Delete actions or templates. Override individual actions or templates only where custom behavior is needed.
-2. **Use `authentication` presets instead of custom auth middleware**: Use `authentication.NewWebProvider`, `authentication.NewBearerProvider`, `authentication.NewPrefixRouterProvider`, and `authorization.DefaultUnauthorizedHandler` rather than building custom session/token middleware.
-3. **Use `cake inspect` and `cake routes` before guessing topology**: Run `go run ./cmd/cake inspect --json` (or `--summary`) and `go run ./cmd/cake routes check <url>` to verify routes, collisions, controllers, scaffold hooks, and pending migrations.
-4. **Use `migrations` and `cake bake`**: Add schema changes in `migrations/` (`go run ./cmd/cake migrations create <Name>`) and generate code with `go run ./cmd/cake bake all <Table>` when graduating from scaffolds.
-5. **Preserve worktree dev isolation**: Use `go run ./cmd/cake dev` for local development (writes `tmp/dev-server.json`, isolates `DATABASE_URL`, `tmp/security-salt`, and `GOCAKE_DEV_COOKIE_SUFFIX`). Keep `utility.LoadOrCreateDevSalt("tmp/security-salt")` and `cakehttp.DevCsrfConfig(...)` in app wiring rather than hardcoding secrets or cookie names.
-
-## Scaffold Writes Are Opt-In
-
-`controller/items_controller.go` starts **read-only**: index and view are served, while add, edit, and delete answer `403` until the scaffold enables them. Nothing is writable by accident.
-
-To enable writes, set all three on the scaffold:
-
-1. `s.Writes` — the actions to serve (`scaffold.AllowAdd`, `scaffold.AllowEdit`, `scaffold.AllowDelete`, or `scaffold.AllowAllWrites`).
-2. `s.FormFields` (or `s.AddFields` / `s.EditFields`) — the explicit list of fields a request may set. Already set to `name`, `done`.
-3. `s.Authorize` — who may do what. Add authentication first (`authentication.NewWebProvider` / `authentication.NewBearerProvider`), then:
+1. `s.Writes` (`scaffold.AllowAdd`, `AllowEdit`, `AllowDelete` or `AllowAllWrites`).
+2. `s.FormFields` (or `AddFields` / `EditFields`): the fields a request may set. Already `name`, `done`.
+3. `s.Authorize`: who may do what, after adding authentication.
 
 ```go
 s.Writes = scaffold.AllowAllWrites
 s.Authorize = func(ctx context.Context, c controller.Controller, action string, item *model.Item) error {
-	// return an error (for example cakehttp.NewForbiddenError) unless the
-	// signed-in user may perform action on item
-	return nil
+	return nil // or an error such as cakehttp.NewForbiddenError
 }
 ```
 
-**Local demo only — never deploy this:** to try CRUD on your own machine without sign-in, opt into public writes explicitly instead of `Authorize`:
+**Local demo only, never deploy:** `s.AllowPublicWrites = true` serves the enabled writes to anyone, without `Authorize`.
 
-```go
-s.Writes = scaffold.AllowAllWrites
-s.AllowPublicWrites = true // anyone who can reach the server can write
-```
-
-Also opt-in: `s.ReadAssociations` (which associations the pages load and show) and `s.AssociationOptions` (the choices a form offers for an association; required once `FormFields` names a foreign key or a belongsToMany property). Update `application_test.go` when you enable writes: it asserts the read-only default.
+Also opt-in: `s.ReadAssociations` and `s.AssociationOptions` (required once `FormFields` names a foreign key or a belongsToMany property). Update `application_test.go` when you enable writes: it asserts the read-only default.

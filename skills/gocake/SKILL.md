@@ -2,7 +2,7 @@
 name: gocake
 description: Official GoCake web and JSON API framework skill — anti-reinvention rules, topology-first workflow, idiomatic CRUD scaffolding, ORM, auth/OAuth2/tokens, jobs/cron, mailer, realtime SSE/WebSockets, and zero-lock-in deployment.
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
   framework: "github.com/gocake-dev/gocake"
 ---
 
@@ -21,8 +21,11 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
 
 ## Agent Workflow
 
-1. **Discover topology first (1 command, not 20 greps)**:
-   - `go run ./cmd/cake inspect --json` (full plugins, hooks, routes, collisions, controllers, `*scaffold.Scaffold[E]` config, applied/pending migrations) or `go run ./cmd/cake inspect --summary` (<1,500 tokens).
+1. **Discover first (2 commands, not 20 greps)**:
+   - One resource: `go run ./cmd/cake inspect --resource Items --json` (or `-r Admin/Suppliers`, `-r Billing.Admin/Subscriptions`, or a unique entity alias such as `-r item`) reports the entity fields and which actions may write them, the routes, the effective scaffold configuration (`writes`, `addFields`, `editFields`, hooks, `strictJSON`, `deleteNoContent`), associations and warnings (`writes_disabled`, `public_writes`, `missing_association_options`, `dynamic_fields`, `custom_action_override`). It reads no database; an unknown or ambiguous name lists the candidates on stderr.
+   - Framework API, offline and matching the installed version: `go run ./cmd/cake capabilities show <scaffold|orm|auth|migrations|client|jobs|errors>` prints the imports, exact Go signatures, a compiled example and the defaults of one topic (under 800 tokens; `--json` for machines); `capabilities show` lists the topics and `capabilities show all` indexes every name. Read it before opening module-cache source.
+   - Frontend contract: `go run ./cmd/cake inspect --openapi` (OpenAPI 3.1 JSON) and `go run ./cmd/cake inspect --ts-types` (TypeScript interfaces) of the routed scaffold APIs; add `--resource Items` for one resource.
+   - Whole application: `go run ./cmd/cake inspect --json` (full plugins, hooks, routes, collisions, controllers, `*scaffold.Scaffold[E]` config, applied/pending migrations) or `go run ./cmd/cake inspect --summary` (<1,500 tokens).
    - `go run ./cmd/cake routes` and `go run ./cmd/cake routes check /path` to verify route matching and collisions.
 2. **Scaffold greenfield apps & schema-driven artifacts**:
    - New app: `go run github.com/gocake-dev/gocake/cmd/gocake new [--api] <app>` (`--api` creates a template-free headless JSON API with `cakeerror.Config{RenderJSON: true}` and `scaffold.NewAPI`).
@@ -61,6 +64,8 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
 | Health, proxies & deploy | `cakehttp.NewHealthMiddleware`, `ParseTrustedProxies`, `deploy.Check`/`Init`/`Run` | `llms-deploy.txt` |
 
 ### 1. Declarative Multi-Tenant CRUD (`scaffold`)
+
+**v0.5.0 scaffolds fail closed.** A new scaffold is read-only: add, edit and delete answer `403` until `s.Writes` names them, a field allowlist (`s.FormFields`, or `s.AddFields` / `s.EditFields`) says what a request may set, and `s.Authorize` (or the explicit, demo-only `s.AllowPublicWrites`) says who may write. Associations are opt-in too: reads load only `s.ReadAssociations`, a writable foreign key or belongsToMany property needs `s.AssociationOptions` (no fallback to the whole target table), and member lookups never fall back to an unscoped query (`s.ScopeMember`, `s.ScopeQuery`). `s.StrictJSON` refuses unknown or unwritable JSON properties with `422`, and `s.DeleteNoContent` answers deletes with `204`. `authorization.BindScaffold(s, policy, "items", "owner_id")` wires the scopes, `Authorize` and owner stamping but does not enable writes. Check the result with `cake inspect --resource <Name>`.
 
 ```go
 s := scaffold.NewAPI(tables.Tickets.Table) // or scaffold.New(...) for HTML + Accept/ext JSON
@@ -191,5 +196,6 @@ go test -race ./...
 golangci-lint run ./...
 go run ./cmd/cake routes
 go run ./cmd/cake inspect --summary
+go run ./cmd/cake inspect --resource <Name>   # per touched resource: writes, fields, warnings
 go run ./cmd/cake deploy check --strict
 ```
