@@ -22,6 +22,11 @@ const (
 	// FieldUnmapped is an exported field the ORM ignores (`orm:"-"`), which
 	// encoding/json may still serialize.
 	FieldUnmapped FieldKind = "unmapped"
+	// FieldEmbedded is an embedded struct with a JSON name of its own
+	// (`json:"audit"`): encoding/json serializes it as one nested object
+	// under that name. Its fields are still the ORM's columns, described as
+	// their own entries, which the entity's JSON does not hold.
+	FieldEmbedded FieldKind = "embedded"
 )
 
 // FieldDescription is the static description of one entity field: how the
@@ -37,7 +42,8 @@ type FieldDescription struct {
 	// Type is the field's Go type.
 	Type reflect.Type
 	// JSONName is the field's key in the entity's JSON, "" when the field
-	// is left out of it (`json:"-"`).
+	// is left out of it: it is tagged `json:"-"`, or it is a field of an
+	// embedded struct that is, or that has a JSON name of its own.
 	JSONName string
 	// OmitEmpty reports the omitempty or omitzero JSON option.
 	OmitEmpty bool
@@ -50,8 +56,14 @@ type FieldDescription struct {
 // never touches a table, a schema, a connection or an entity's state, and
 // the embedded Entity is not among the fields.
 //
-// A field of an untagged embedded struct is described as the ORM and
-// encoding/json both promote it. The `_matchingData` field is left out.
+// The ORM flattens the columns of an embedded struct without an orm tag;
+// what encoding/json does with them is the embedded field's json tag to
+// say, and is described independently. Without a JSON name the fields are
+// promoted, as the ORM promotes them. Tagged `json:"-"`, the fields are
+// left out of the JSON. With a name (`json:"audit"`), the struct is one
+// nested object: it is described as a FieldEmbedded entry, before its
+// fields, which are left out of the entity's own JSON. The `_matchingData`
+// field is left out.
 func DescribeFields[E any]() ([]FieldDescription, error) {
 	return DescribeFieldsOf(reflect.TypeFor[E]())
 }
@@ -86,13 +98,46 @@ func DescribeFieldsOf(t reflect.Type) ([]FieldDescription, error) {
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return slices.Compare(a.f.index, b.f.index) })
 	out := make([]FieldDescription, 0, len(entries))
+	// nested are the index paths of the named embedded structs described.
+	var nested [][]int
 	for _, e := range entries {
 		sf := t.FieldByIndex(e.f.index)
 		d := FieldDescription{Name: sf.Name, Kind: e.kind, Type: sf.Type}
 		if e.kind != FieldUnmapped {
 			d.Column = e.f.column
 		}
-		d.JSONName, d.OmitEmpty, d.JSONString = jsonTagOf(sf)
+		// The embedded structs the field is promoted through decide whether
+		// encoding/json promotes it too.
+		promoted := true
+		cur := t
+		for depth := range len(e.f.index) - 1 {
+			embedded := cur.Field(e.f.index[depth])
+			cur = embedded.Type
+			if !promoted {
+				continue
+			}
+			name, omit, _ := jsonTagOf(embedded)
+			tag := embedded.Tag.Get("json")
+			if tag == "-" {
+				promoted = false
+				continue
+			}
+			if tagName, _, _ := strings.Cut(tag, ","); tagName == "" {
+				continue
+			}
+			promoted = false
+			path := e.f.index[:depth+1]
+			if !slices.ContainsFunc(nested, func(p []int) bool { return slices.Equal(p, path) }) {
+				nested = append(nested, path)
+				out = append(out, FieldDescription{
+					Name: embedded.Name, Kind: FieldEmbedded, Type: embedded.Type,
+					JSONName: name, OmitEmpty: omit,
+				})
+			}
+		}
+		if promoted {
+			d.JSONName, d.OmitEmpty, d.JSONString = jsonTagOf(sf)
+		}
 		out = append(out, d)
 	}
 	return out, nil

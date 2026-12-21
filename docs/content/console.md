@@ -120,13 +120,16 @@ cake inspect -r Items --openapi
 
 The name is resolved in this order, and never guessed:
 
-1. the exact registered name (`controller.Factory.Names()`), for which only
-   that controller is constructed (`controller.Factory.InspectOne`);
+1. the exact registered name (`controller.Factory.Names()`);
 2. the full or final controller name without regard to case (`items`);
-3. a unique entity or table alias (`item`).
+3. a unique alias of a registered name: its singular or plural, with or
+   without its plugin and prefix, in snake, kebab, camel or lower case
+   (`item`, `admin/supplier`, `line-items`).
 
-An unknown or ambiguous name exits with `console.CodeError`, prints nothing
-on stdout and lists the sorted candidates on stderr.
+The name is resolved from the registered names alone. Only the selected
+controller is constructed, once (`controller.Factory.InspectOne`); an
+unknown or ambiguous name constructs none, exits with `console.CodeError`,
+prints nothing on stdout and lists the sorted candidates on stderr.
 
 With `--json` the command prints a `command.InspectResource`:
 `schemaVersion`, `gocakeVersion`, `name`, `type`, `entity` (name, table,
@@ -135,15 +138,20 @@ the write actions that may set it), `routes` (one record per method, sorted
 by URI; a route whose controller or action comes from the URL keeps its
 placeholder and is marked `dynamic`), `customActions`, `scaffold` (the
 effective `addFields`, `editFields`, `writes`, filters, installed hooks,
-`allowPublicWrites`, `readAssociations`, `deleteNoContent`, `strictJSON`),
-`associations` and `warnings`. A controller without a scaffold has
+`allowPublicWrites`, `readAssociations`, `deleteNoContent`, `strictJSON`,
+`hasScopeMember`), `associations` and `warnings`. `writes` are the actions
+the scaffold really serves: an add or edit that `Writes` names is left out
+when it has no `Authorize` or `AllowPublicWrites`, no field a request can
+set, or a writable association without `AssociationOptions`. The fields of
+an action that is not served are empty, and a field the entity's
+`Accessible()` closes is never among them. A controller without a scaffold has
 `"entity": null` and `"scaffold": null`; empty collections are `[]`.
 
 | Warning | Meaning |
 |---|---|
 | `writes_disabled` | No write action is served: the scaffold is read-only. |
-| `public_writes` | `AllowPublicWrites` serves writes without `Authorize`. |
-| `missing_association_options` | A writable association has no `AssociationOptions`; writing it answers 403. |
+| `public_writes` | `AllowPublicWrites` serves writes without `Authorize`. Not reported when `Authorize` is set, which `AllowPublicWrites` does not bypass. |
+| `missing_association_options` | The field allowlist of an add or edit names an association and the scaffold has no `AssociationOptions`: the action answers 403. |
 | `dynamic_fields` | Custom fields or a `BeforeScaffold` hook may change the fields per request. |
 | `custom_action_override` | The controller declares a scaffold action itself. |
 

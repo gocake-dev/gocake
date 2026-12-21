@@ -211,12 +211,16 @@ type Scaffold[E any] struct {
 	// the action: a property the resource does not have is a 422
 	// "unknownField" error, one it has but the request may not set (the
 	// primary key, a hidden or excluded field, a field outside the
-	// allowlist, a nested record) a 422 "notWritable" error, and association
-	// data of the wrong shape a 422 "invalidAssociation" error. Nothing is
-	// saved when a property is refused, and the errors never repeat a
-	// submitted value. Explicit false, 0 and "" are values like any other,
-	// and a field a PATCH leaves out keeps its value. HTML forms are not
-	// affected.
+	// allowlist, a field the entity's Accessible closes, a nested record) a
+	// 422 "notWritable" error, association data of the wrong shape a 422
+	// "invalidAssociation" error, and an object or array for a scalar field
+	// (a boolean, a number, a string, a time) a 422 "invalidType" error.
+	// Nothing is saved when a property is refused, and the errors never
+	// repeat a submitted value. The 422 is written only after Authorize has
+	// allowed the action: a caller it denies gets its 401 or 403 and learns
+	// nothing about the resource's fields. Explicit false, 0 and "" are
+	// values like any other, and a field a PATCH leaves out keeps its value.
+	// HTML forms are not affected.
 	StrictJSON bool
 }
 

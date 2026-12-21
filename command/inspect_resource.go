@@ -83,6 +83,7 @@ type InspectResourceRoute struct {
 // InspectResourceHooks reports which scaffold callbacks are installed.
 type InspectResourceHooks struct {
 	ScopeQuery         bool `json:"scopeQuery"`
+	ScopeMember        bool `json:"scopeMember"`
 	Authorize          bool `json:"authorize"`
 	BeforeMarshal      bool `json:"beforeMarshal"`
 	AfterSave          bool `json:"afterSave"`
@@ -90,7 +91,10 @@ type InspectResourceHooks struct {
 }
 
 // InspectResourceScaffold is the effective scaffold configuration: the
-// fields a request may set and the write actions actually served.
+// write actions actually served (Writes) and the fields their requests may
+// set, which are empty for an action that is not served. AllowPublicWrites
+// is the configured flag; it serves writes to anyone only without an
+// Authorize hook, which the "public_writes" warning reports.
 type InspectResourceScaffold struct {
 	JSON              bool                                `json:"json"`
 	AddFields         []string                            `json:"addFields"`
@@ -103,6 +107,9 @@ type InspectResourceScaffold struct {
 	ReadAssociations  []string                            `json:"readAssociations"`
 	DeleteNoContent   bool                                `json:"deleteNoContent"`
 	StrictJSON        bool                                `json:"strictJSON"`
+	// HasScopeMember reports that member lookups (view, edit, delete) run
+	// through the scaffold's ScopeMember rather than its ScopeQuery.
+	HasScopeMember bool `json:"hasScopeMember"`
 }
 
 // InspectResourceAssociation describes one association of the scaffolded
@@ -126,17 +133,19 @@ type resourceSelection struct {
 
 // selectResource resolves query to one registered controller: the exact
 // registered name, else the full or final controller name compared without
-// regard to case, else a unique entity or table alias. Only the first
-// constructs nothing but the selected controller; an alias has to look at
-// every candidate. An unknown or ambiguous query returns a diagnostic that
-// lists the sorted candidates.
+// regard to case, else a unique alias of a registered name (its singular or
+// plural, in any of snake, kebab, camel or lower case). The resolution
+// reads the registered names alone: the selected controller is constructed
+// once, to be inspected, and no other controller ever is. An unknown or
+// ambiguous query constructs none and returns a diagnostic that lists the
+// sorted candidates.
 func (c *InspectCommand) selectResource(ctx context.Context, query string) (*resourceSelection, string) {
 	factory := c.discoverControllerFactory(ctx)
 	names := factory.Names()
 	if len(names) == 0 {
 		return nil, fmt.Sprintf("Unknown resource %q: the application registers no controllers.", query)
 	}
-	name, diagnostic := resolveResourceName(factory, names, query)
+	name, diagnostic := resolveResourceName(names, query)
 	if diagnostic != "" {
 		return nil, diagnostic
 	}
@@ -160,8 +169,8 @@ func unknownResource(query string, names []string) string {
 }
 
 // resolveResourceName applies the resolution order of --resource to the
-// sorted registered names.
-func resolveResourceName(factory *controller.Factory, names []string, query string) (name, diagnostic string) {
+// sorted registered names. It constructs no controller.
+func resolveResourceName(names []string, query string) (name, diagnostic string) {
 	if query == "" {
 		return "", unknownResource(query, names)
 	}
@@ -190,15 +199,7 @@ func resolveResourceName(factory *controller.Factory, names []string, query stri
 
 	want := aliasKey(query)
 	for _, n := range names {
-		info, ok := inspectOneSafely(factory, n)
-		if !ok {
-			continue
-		}
-		aliases := []string{utility.Singularize(finalControllerName(n))}
-		if meta := info.Scaffold; meta != nil {
-			aliases = append(aliases, meta.EntityName, meta.TableAlias, meta.TableName, utility.Singularize(meta.TableName))
-		}
-		if slices.ContainsFunc(aliases, func(a string) bool { return a != "" && aliasKey(a) == want }) {
+		if slices.ContainsFunc(nameAliases(n), func(a string) bool { return aliasKey(a) == want }) {
 			matches = append(matches, n)
 		}
 	}
@@ -208,16 +209,20 @@ func resolveResourceName(factory *controller.Factory, names []string, query stri
 	return "", unknownResource(query, names)
 }
 
-// inspectOneSafely inspects a candidate of an alias lookup. A controller
-// whose constructor panics is no candidate: it must not keep the lookup of
-// another resource from succeeding.
-func inspectOneSafely(factory *controller.Factory, name string) (info controller.Info, ok bool) {
-	defer func() {
-		if recover() != nil {
-			info, ok = controller.Info{}, false
+// nameAliases are the aliases a registered controller name answers to: the
+// name and its final part, each as it is, singular and plural
+// ("Admin/Suppliers": "Admin/Supplier", "Suppliers", "Supplier").
+func nameAliases(name string) []string {
+	final := finalControllerName(name)
+	scope := name[:len(name)-len(final)]
+	var out []string
+	for _, form := range []string{final, utility.Singularize(final), utility.Pluralize(final)} {
+		out = append(out, form)
+		if scope != "" {
+			out = append(out, scope+form)
 		}
-	}()
-	return factory.InspectOne(name)
+	}
+	return out
 }
 
 // finalControllerName is the controller name without plugin and prefix.
@@ -225,10 +230,10 @@ func finalControllerName(name string) string {
 	return name[strings.LastIndexAny(name, "./")+1:]
 }
 
-// aliasKey folds an alias for comparison: "line_items", "LineItems" and
-// "lineItems" are one key.
+// aliasKey folds an alias for comparison: "line_items", "line-items",
+// "LineItems" and "lineItems" are one key.
 func aliasKey(s string) string {
-	return strings.ToLower(strings.ReplaceAll(s, "_", ""))
+	return strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(s))
 }
 
 // resourceRouteTarget reports whether r leads to the controller of info,
@@ -369,6 +374,7 @@ func (s *resourceSelection) resource() InspectResource {
 		Filters:       nonNil(slices.Clone(meta.Filters)),
 		Hooks: InspectResourceHooks{
 			ScopeQuery:         meta.HasScopeQuery,
+			ScopeMember:        meta.HasScopeMember,
 			Authorize:          meta.HasAuthorize,
 			BeforeMarshal:      meta.HasBeforeMarshal,
 			AfterSave:          meta.HasAfterSave,
@@ -379,26 +385,24 @@ func (s *resourceSelection) resource() InspectResource {
 		ReadAssociations:  nonNil(slices.Clone(meta.ReadAssociations)),
 		DeleteNoContent:   meta.DeleteNoContent,
 		StrictJSON:        meta.StrictJSON,
+		HasScopeMember:    meta.HasScopeMember,
 	}
 
-	missingOptions := false
 	for _, a := range meta.Associations {
 		res.Associations = append(res.Associations, InspectResourceAssociation{
 			Alias: a.Alias, Type: a.Type, Property: a.Property, ForeignKey: a.ForeignKey,
 			Target: a.Target, Readable: a.Readable, Writable: a.Writable,
 		})
-		if a.Writable && !meta.HasAssociationOptions {
-			missingOptions = true
-		}
 	}
 
 	if len(meta.WritableActions) == 0 {
 		res.Warnings = append(res.Warnings, warnWritesDisabled)
 	}
-	if meta.AllowPublicWrites && len(meta.WritableActions) > 0 {
+	// With an Authorize hook AllowPublicWrites bypasses nothing.
+	if publicWrites(meta) {
 		res.Warnings = append(res.Warnings, warnPublicWrites)
 	}
-	if missingOptions {
+	if len(meta.MissingAssociationOptions) > 0 {
 		res.Warnings = append(res.Warnings, warnMissingAssociationOptions)
 	}
 	if meta.HasDynamicFields {
@@ -408,6 +412,12 @@ func (s *resourceSelection) resource() InspectResource {
 		res.Warnings = append(res.Warnings, warnCustomActionOverride)
 	}
 	return res
+}
+
+// publicWrites reports that the scaffold serves a write to anyone:
+// AllowPublicWrites without an Authorize hook, and a write it serves.
+func publicWrites(meta *controller.ScaffoldMetadata) bool {
+	return meta.AllowPublicWrites && !meta.HasAuthorize && len(meta.WritableActions) > 0
 }
 
 // renderInspectResource prints the resource report: indented JSON, or the
@@ -475,6 +485,7 @@ func formatInspectResource(res InspectResource) string {
 			set  bool
 		}{
 			{"ScopeQuery", s.Hooks.ScopeQuery},
+			{"ScopeMember", s.Hooks.ScopeMember},
 			{"Authorize", s.Hooks.Authorize},
 			{"BeforeMarshal", s.Hooks.BeforeMarshal},
 			{"AfterSave", s.Hooks.AfterSave},
@@ -489,7 +500,7 @@ func formatInspectResource(res InspectResource) string {
 		if len(s.Writes) > 0 {
 			writes = strings.Join(s.Writes, " ")
 		}
-		if s.AllowPublicWrites {
+		if slices.Contains(res.Warnings, warnPublicWrites) {
 			writes += " (public)"
 		}
 		lines = append(lines, "Writes: "+writes)

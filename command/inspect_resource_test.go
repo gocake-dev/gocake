@@ -236,8 +236,19 @@ func TestInspectResourcePluginQualifiedAndOrdinary(t *testing.T) {
 	if !slices.Equal(orders.Warnings, wantWarnings) {
 		t.Errorf("warnings = %v, want %v", orders.Warnings, wantWarnings)
 	}
-	if len(orders.Associations) != 1 || !orders.Associations[0].Writable || orders.Associations[0].Target != "Customers" {
+	// The allowlist names a foreign key and the scaffold has no
+	// AssociationOptions: add and edit answer 403, so neither they, their
+	// fields nor the association are reported as writable.
+	if len(orders.Associations) != 1 || orders.Associations[0].Writable || orders.Associations[0].Target != "Customers" {
 		t.Errorf("unexpected associations: %+v", orders.Associations)
+	}
+	if !slices.Equal(orders.Scaffold.Writes, []string{"delete"}) || len(orders.Scaffold.AddFields) != 0 || len(orders.Scaffold.EditFields) != 0 {
+		t.Errorf("writes = %v, add %v, edit %v; want delete alone", orders.Scaffold.Writes, orders.Scaffold.AddFields, orders.Scaffold.EditFields)
+	}
+	for _, f := range orders.Entity.Fields {
+		if len(f.Writable) != 0 {
+			t.Errorf("field %s is writable by %v", f.Column, f.Writable)
+		}
 	}
 
 	// An exact lookup constructs the selected controller and no other.

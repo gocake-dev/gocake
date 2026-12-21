@@ -138,7 +138,11 @@ func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
 	}
 	entity := new(E)
 	if r.c.Request().IsMethod("post", "put", "patch") {
-		if refused, err := s.strictJSON(r); refused || err != nil {
+		// The properties a strict write refuses name the resource's fields:
+		// they are held back until Authorize has let the caller in, and the
+		// entity it judges is built from the accepted properties alone.
+		strictErrs, err := s.strictJSON(r)
+		if err != nil {
 			return err
 		}
 		data := s.formData(r)
@@ -165,6 +169,9 @@ func (s *Scaffold[E]) add(ctx context.Context, r *request) error {
 			if err := s.Authorize(ctx, r.ctrl, "add", entity); err != nil {
 				return err
 			}
+		}
+		if len(strictErrs) > 0 {
+			return s.renderStrictErrors(r, entity, strictErrs, mergeValidationErrors(scopeErrs, manualCFErrs))
 		}
 		if done, err := s.save(ctx, r, entity, "saved", mergeValidationErrors(scopeErrs, manualCFErrs)); done || err != nil {
 			return err
@@ -209,8 +216,14 @@ func (s *Scaffold[E]) edit(ctx context.Context, r *request) error {
 		}
 	}
 	if r.c.Request().IsMethod("post", "put", "patch") {
-		if refused, err := s.strictJSON(r); refused || err != nil {
+		// Authorize has let the caller in: the refused properties of a
+		// strict write are answered at once.
+		strictErrs, err := s.strictJSON(r)
+		if err != nil {
 			return err
+		}
+		if len(strictErrs) > 0 {
+			return s.renderValidationErrors(r, strictErrs)
 		}
 		data := s.formData(r)
 		beforeKeys := maps.Clone(data)
@@ -297,6 +310,21 @@ func (s *Scaffold[E]) save(ctx context.Context, r *request, entity *E, done stri
 	}
 	r.c.Flash().Error("Please correct errors below.")
 	return false, nil
+}
+
+// renderStrictErrors answers an authorized strict add whose body held
+// refused properties: 422 with the errors of the properties, together with
+// the errors the accepted ones already have (validation, association scope,
+// custom fields). A refused property reports its refusal alone. Nothing is
+// saved.
+func (s *Scaffold[E]) renderStrictErrors(r *request, entity *E, strictErrs, otherErrs validation.Errors) error {
+	errs := validation.Errors{}
+	maps.Copy(errs, otherErrs)
+	if h, ok := any(entity).(orm.ErrorHolder); ok {
+		maps.Copy(errs, h.Errors())
+	}
+	maps.Copy(errs, strictErrs)
+	return s.renderValidationErrors(r, errs)
 }
 
 // readableEntity is entity as a JSON write response may show it: without

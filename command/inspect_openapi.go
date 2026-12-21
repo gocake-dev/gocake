@@ -137,6 +137,9 @@ func (m *contractModel) openAPIOperation(op contractOperation, id string) *openA
 
 	item := jsonContent(schemaRef(res.responseSchema()))
 	invalid := openAPIResponse{Description: "Validation failed", Content: jsonContent(schemaRef(schemaValidationErrors))}
+	// The scaffold answers a missing member and a refused delete itself,
+	// with {"error": ...}.
+	notFound := openAPIResponse{Description: "Not found", Content: jsonContent(schemaRef(schemaErrorBody))}
 	body := func(schema string, defined bool) *openAPIRequestBody {
 		if !defined {
 			return nil
@@ -162,11 +165,13 @@ func (m *contractModel) openAPIOperation(op contractOperation, id string) *openA
 		out.Responses = map[string]openAPIResponse{
 			"200": {Description: "OK", Content: jsonContent(schemaRef(res.listResponseSchema()))},
 			"400": {Description: "Bad request"},
+			// The application's error handler writes this one.
+			"404": {Description: "Page out of range"},
 		}
 	case "view":
 		out.Responses = map[string]openAPIResponse{
 			"200": {Description: "OK", Content: item},
-			"404": {Description: "Not found"},
+			"404": notFound,
 		}
 	case "add":
 		out.RequestBody = body(res.createSchema(), res.hasCreate())
@@ -180,13 +185,13 @@ func (m *contractModel) openAPIOperation(op contractOperation, id string) *openA
 		out.Responses = map[string]openAPIResponse{
 			"200": {Description: "OK", Content: item},
 			"400": {Description: "Bad request"},
-			"404": {Description: "Not found"},
+			"404": notFound,
 			"422": invalid,
 		}
 	case "delete":
 		out.Responses = map[string]openAPIResponse{
-			"404": {Description: "Not found"},
-			"409": {Description: "Conflict"},
+			"404": notFound,
+			"409": {Description: "Conflict", Content: jsonContent(schemaRef(schemaErrorBody))},
 		}
 		if res.meta.DeleteNoContent {
 			out.Responses["204"] = openAPIResponse{Description: "Deleted"}
@@ -199,6 +204,7 @@ func (m *contractModel) openAPIOperation(op contractOperation, id string) *openA
 		}
 	}
 	if res.meta.StrictJSON && (op.action == "add" || op.action == "edit") {
+		out.Responses["413"] = openAPIResponse{Description: "Request body too large"}
 		out.Responses["415"] = openAPIResponse{Description: "Unsupported media type"}
 	}
 	if res.meta.HasAuthorize {
@@ -225,6 +231,20 @@ func (m *contractModel) openAPISchemas() map[string]openAPISchema {
 				"has_next":    openAPISchema{"type": "boolean"},
 			},
 			"required": []string{"count", "has_next", "has_prev", "page", "page_count", "per_page", "total_count"},
+		},
+		// What the scaffold answers a missing member (404) and a refused
+		// delete (409) with; a delete the entity's rules refuse also holds
+		// their errors.
+		schemaErrorBody: {
+			"type": "object",
+			"properties": map[string]any{
+				"error": openAPISchema{"type": "string"},
+				"errors": openAPISchema{
+					"type":                 "object",
+					"additionalProperties": openAPISchema{"type": []string{"string", "array", "object"}},
+				},
+			},
+			"required": []string{"error"},
 		},
 		schemaValidationErrors: {
 			"type": "object",
@@ -296,25 +316,29 @@ func (m *contractModel) openAPIEntity(fields []controller.ScaffoldFieldMetadata,
 }
 
 // openAPIInput is the schema of an add or edit request: the accepted
-// request keys, none required, closed when the scaffold is strict.
+// request keys, none required, closed when the scaffold is strict. It is
+// the request's shape, not the response's: a pointer field takes null, and
+// a belongsToMany its IDs, or null for none, nested or flat.
 func (m *contractModel) openAPIInput(res *contractResource, keys []string) openAPISchema {
 	props := map[string]any{}
-	for _, key := range keys {
-		f, ok := res.field(key)
+	ids := func() openAPISchema {
+		return openAPISchema{"type": []string{"array", "null"}, "items": openAPISchema{"type": []string{"integer", "string"}}}
+	}
+	for _, key := range res.inputKeys(keys) {
 		switch {
-		case !ok:
-			props[key] = openAPISchema{}
-		case f.Kind == "association":
-			props[key] = openAPISchema{
-				"type": "object",
-				"properties": map[string]any{
-					"_ids": openAPISchema{"type": "array", "items": openAPISchema{"type": []string{"integer", "string"}}},
-				},
+		case key.nestedIDs:
+			props[key.name] = openAPISchema{
+				"type":                 "object",
+				"properties":           map[string]any{"_ids": ids()},
 				"required":             []string{"_ids"},
 				"additionalProperties": false,
 			}
+		case key.flatIDs:
+			props[key.name] = ids()
+		case key.ok:
+			props[key.name] = m.openAPIShape(inputShape(key.field))
 		default:
-			props[key] = m.openAPIShape(f.Shape)
+			props[key.name] = openAPISchema{}
 		}
 	}
 	schema := openAPISchema{"type": "object", "properties": props}
