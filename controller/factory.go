@@ -70,6 +70,79 @@ type ScaffoldFilterMetadata struct {
 	Mode  string `json:"mode"`
 }
 
+// ScaffoldTypeMetadata is the JSON shape of a field's value, as
+// encoding/json serializes its Go type.
+type ScaffoldTypeMetadata struct {
+	// Type is "string", "boolean", "integer", "number", "array", "entity"
+	// (a nested entity, named by Entity) or "unknown" (a type whose JSON
+	// cannot be told statically, such as a custom marshaler or a map).
+	Type string `json:"type"`
+	// Format refines a string: "date-time" for a time, "byte" for base64
+	// encoded bytes.
+	Format string `json:"format,omitempty"`
+	// Nullable reports that the value may be JSON null.
+	Nullable bool `json:"nullable,omitempty"`
+	// Items is the shape of an array's elements.
+	Items *ScaffoldTypeMetadata `json:"items,omitempty"`
+	// Entity is the Go type of a nested entity, the GoType of the scaffold's
+	// own entity or of one of its ScaffoldMetadata.Entities.
+	Entity string `json:"entity,omitempty"`
+}
+
+// ScaffoldFieldMetadata describes one field of a scaffolded entity.
+type ScaffoldFieldMetadata struct {
+	// Name is the Go field name.
+	Name string `json:"name"`
+	// Column is the key request data sets the field with: its column, virtual
+	// field or association property. Empty for a field the ORM ignores.
+	Column string `json:"column,omitempty"`
+	// JSON is the field's key in the entity's JSON; empty when it is left out.
+	JSON string `json:"json,omitempty"`
+	// GoType is the field's Go type.
+	GoType string `json:"goType"`
+	// Kind is "column", "virtual", "association" or "unmapped".
+	Kind string `json:"kind"`
+	// Nullable reports that the serialized value may be null.
+	Nullable bool `json:"nullable,omitempty"`
+	// OmitEmpty reports that the key is left out of the JSON when the value
+	// is empty (the omitempty or omitzero option).
+	OmitEmpty bool `json:"omitEmpty,omitempty"`
+	// Writable reports that an add or edit request may set the field.
+	Writable bool `json:"writable,omitempty"`
+	// Shape is the JSON shape of the value.
+	Shape ScaffoldTypeMetadata `json:"shape"`
+}
+
+// ScaffoldEntityMetadata describes an entity type that a scaffolded entity's
+// JSON can nest.
+type ScaffoldEntityMetadata struct {
+	// Name is the type's name, capitalized.
+	Name string `json:"name"`
+	// GoType is the entity's Go type, what a ScaffoldTypeMetadata.Entity
+	// refers to.
+	GoType string `json:"goType"`
+	// CustomJSON reports that the type marshals itself, so that Fields do
+	// not describe its JSON.
+	CustomJSON bool                    `json:"customJSON,omitempty"`
+	Fields     []ScaffoldFieldMetadata `json:"fields,omitempty"`
+}
+
+// ScaffoldAssociationMetadata describes one association of a scaffolded table.
+type ScaffoldAssociationMetadata struct {
+	Alias string `json:"alias"`
+	// Type is "belongsTo", "hasOne", "hasMany" or "belongsToMany".
+	Type       string `json:"type"`
+	Property   string `json:"property"`
+	ForeignKey string `json:"foreignKey,omitempty"`
+	// Target is the associated table's alias, Entity its entity's Go type.
+	Target string `json:"target,omitempty"`
+	Entity string `json:"entity,omitempty"`
+	// Readable reports that the read pages may load the association
+	// (ReadAssociations); Writable that a write request may set it.
+	Readable bool `json:"readable,omitempty"`
+	Writable bool `json:"writable,omitempty"`
+}
+
 // ScaffoldMetadata describes a scaffolded controller's declarative configuration
 // without hitting the database.
 type ScaffoldMetadata struct {
@@ -91,7 +164,46 @@ type ScaffoldMetadata struct {
 	HasBeforeMarshal      bool                     `json:"hasBeforeMarshal,omitempty"`
 	HasAfterSave          bool                     `json:"hasAfterSave,omitempty"`
 	HasAssociationOptions bool                     `json:"hasAssociationOptions,omitempty"`
+
+	// EntityName is the singular name of the scaffolded entity ("Item" for
+	// the table Items), EntityType its Go type.
+	EntityName string `json:"entityName,omitempty"`
+	EntityType string `json:"entityType,omitempty"`
+	// EntityCustomJSON reports that the entity marshals itself, so that
+	// Fields do not describe its JSON.
+	EntityCustomJSON bool `json:"entityCustomJSON,omitempty"`
+	// Fields are the entity's fields in declaration order; Entities the
+	// other entity types its JSON can nest, by Go type.
+	Fields   []ScaffoldFieldMetadata  `json:"fields,omitempty"`
+	Entities []ScaffoldEntityMetadata `json:"entities,omitempty"`
+	// Associations are the table's associations, by alias.
+	Associations []ScaffoldAssociationMetadata `json:"associations,omitempty"`
+	// EffectiveAddFields and EffectiveEditFields are the request keys an add
+	// and an edit accept: the configured allowlist without the primary key,
+	// timestamps, hidden and excluded fields.
+	EffectiveAddFields  []string `json:"effectiveAddFields,omitempty"`
+	EffectiveEditFields []string `json:"effectiveEditFields,omitempty"`
+	// Writes are the write actions the scaffold's Writes names;
+	// WritableActions those its whole write policy serves.
+	Writes            []string `json:"writes,omitempty"`
+	WritableActions   []string `json:"writableActions,omitempty"`
+	AllowPublicWrites bool     `json:"allowPublicWrites,omitempty"`
+	ReadAssociations  []string `json:"readAssociations,omitempty"`
+	DeleteNoContent   bool     `json:"deleteNoContent,omitempty"`
+	StrictJSON        bool     `json:"strictJSON,omitempty"`
+	// HasDynamicFields reports that the fields served may differ from the
+	// static description: custom fields are configured, or the controller
+	// has a BeforeScaffold hook.
+	HasDynamicFields bool `json:"hasDynamicFields,omitempty"`
+	// OverriddenActions are the scaffold actions (and aliases) the
+	// controller declares a method for, which the scaffold therefore does
+	// not serve. Factory.Inspect fills it in.
+	OverriddenActions []string `json:"overriddenActions,omitempty"`
 }
+
+// scaffoldActionNames are the action names a Scaffolder serves, aliases
+// included.
+var scaffoldActionNames = []string{"index", "list", "view", "add", "create", "edit", "update", "delete"}
 
 // ScaffoldDescriber is optionally implemented by scaffolded controllers to
 // expose declarative metadata for CLI inspection without hitting the database.
@@ -159,6 +271,16 @@ func (f *Factory) Inspect() []Info {
 				info.Actions = ActionNames(ctrl)
 				if sd, ok := ctrl.(ScaffoldDescriber); ok {
 					if meta, hasMeta := sd.ScaffoldMetadata(); hasMeta {
+						for _, action := range info.Actions {
+							if slices.Contains(scaffoldActionNames, action) {
+								meta.OverriddenActions = append(meta.OverriddenActions, action)
+							}
+						}
+						if _, dynamic := ctrl.(interface {
+							BeforeScaffold(ctx context.Context, action string) (bool, error)
+						}); dynamic {
+							meta.HasDynamicFields = true
+						}
 						info.Scaffold = &meta
 					}
 				}

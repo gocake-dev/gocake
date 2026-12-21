@@ -26,8 +26,16 @@ type ItemsController struct {
 //	}
 //
 // See AGENTS.md for the local-demo alternative without authentication.
+//
+// The API is strict: a write must be JSON, and a property that is not in
+// FormFields is refused with 422 rather than ignored (StrictJSON); a
+// successful DELETE answers 204 without a body (DeleteNoContent).
+// `cake inspect --openapi` and `cake inspect --ts-types` export this
+// contract for API clients.
 func NewItemsController(items *model.ItemsTable) *ItemsController {
 	s := scaffold.NewAPI(items.Table)
 	s.FormFields = []string{"name", "done"}
+	s.DeleteNoContent = true
+	s.StrictJSON = true
 	return &ItemsController{Scaffold: s}
 }

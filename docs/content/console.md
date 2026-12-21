@@ -90,6 +90,20 @@ is reachable, or declared migration versions cleanly when offline):
 
 - `cake inspect --json`: machine-readable JSON topology report.
 - `cake inspect --summary`: compact summary bounded under 1,500 tokens.
+- `cake inspect --openapi`: the OpenAPI 3.1 description (JSON) of the routed
+  scaffold APIs: one operation per route and method, the entity, request and
+  envelope schemas, `204` without content where `DeleteNoContent` is set and
+  closed request schemas where `StrictJSON` is set. Disabled writes are left
+  out; an action the controller overrides, and any other routed action, is
+  marked `x-gocake-untyped: true`. Routes that name no concrete operation
+  (wildcards, no HTTP method) are reported on stderr.
+- `cake inspect --ts-types`: TypeScript interfaces for the same entities,
+  requests and envelopes (`Item`, `ItemCreate`, `ItemUpdate`, `ItemResponse`,
+  `ItemListResponse`, `Paging`, `ValidationErrors`).
+
+Both exports are deterministic, read no database, write only to stdout
+(redirect them to a file), and cannot be combined with each other or with
+`--json`, `--summary` or `--connection`.
 
 ## Hot-Reload Development Server (`cake dev`)
 

@@ -31,6 +31,7 @@ type entityInfo struct {
 	columns    []field // stored in the table
 	virtual    []field // set from request data, never stored
 	properties []field // hold associated entities
+	unmapped   []field // exported, tagged `orm:"-"`: unknown to the ORM
 	// matching is the field tagged `orm:"_matchingData"`, nil if none.
 	matching *field
 	err      error
@@ -100,10 +101,13 @@ func collectEntityFields(root, cur reflect.Type, prefix []int, seen map[string]s
 	for i := range cur.NumField() {
 		sf := cur.Field(i)
 		tag, tagged := sf.Tag.Lookup("orm")
+		idx := append(slices.Clip(prefix), i)
 		if tag == "-" {
+			if sf.IsExported() && !sf.Anonymous {
+				info.unmapped = append(info.unmapped, field{index: idx, name: sf.Name})
+			}
 			continue
 		}
-		idx := append(slices.Clip(prefix), i)
 		if sf.Anonymous && !tagged {
 			if sf.Type == entityType {
 				continue

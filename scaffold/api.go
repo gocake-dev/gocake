@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/validation"
 )
 
 type jsonPaging struct {
@@ -21,6 +22,16 @@ type jsonPaging struct {
 // and disables HTML auto-rendering via BaseController.RespondJSON.
 func (s *Scaffold[E]) renderJSON(r *request, status int, payload any) error {
 	return r.c.RespondJSON(status, payload)
+}
+
+// renderValidationErrors writes the scaffold's one validation response:
+// 422 {"errors": {field: {rule: message}}}, with nested errors as
+// validation.FieldErrors encodes them. Nil errors are an empty object.
+func (s *Scaffold[E]) renderValidationErrors(r *request, errs validation.Errors) error {
+	if errs == nil {
+		errs = validation.Errors{}
+	}
+	return s.renderJSON(r, http.StatusUnprocessableEntity, map[string]any{"errors": errs})
 }
 
 func isNotFoundError(err error) bool {

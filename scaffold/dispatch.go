@@ -90,6 +90,10 @@ type request struct {
 	// canEdit and canDelete say whether the write policy serves the action,
 	// for the records' links.
 	canEdit, canDelete bool
+	// body is the JSON object of a strict write (see Scaffold.StrictJSON),
+	// which formData reads instead of the request's parsed body; nil
+	// otherwise.
+	body map[string]any
 }
 
 // ScaffoldAction serves action for the controller c with the passed
