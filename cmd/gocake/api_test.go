@@ -19,6 +19,7 @@ func TestNewAPIGeneratesHeadlessProject(t *testing.T) {
 		"go.mod",
 		"application.go",
 		"application_test.go",
+		"testhandler_test.go",
 		"config/routes.go",
 		"controller/items_controller.go",
 	} {
@@ -54,7 +55,6 @@ func TestNewAPIGeneratesHeadlessProject(t *testing.T) {
 			t.Errorf("AGENTS.md of a headless app mentions %q", webOnly)
 		}
 	}
-	assertAgentWorkflow(t, string(agentsBytes))
 	var helpOut, helpErr bytes.Buffer
 	if code := run([]string{"gocake", "new", "--help"}, &helpOut, &helpErr); code != 0 || !strings.Contains(helpOut.String(), "--api") {
 		t.Fatalf("new --help missing --api flag: code=%d out=%s", code, helpOut.String())

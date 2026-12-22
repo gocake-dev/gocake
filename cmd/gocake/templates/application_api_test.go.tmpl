@@ -2,43 +2,18 @@ package app_test
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/gocake-dev/gocake/cakehttp"
-	"github.com/gocake-dev/gocake/console"
-	"github.com/gocake-dev/gocake/console/consoletest"
-	"github.com/gocake-dev/gocake/datasource"
 
 	app "[[.Module]]"
 	"[[.Module]]/model"
 )
 
 func TestAPIApplicationEndToEnd(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "test.sqlite")
-	t.Setenv("DATABASE_URL", "sqlite:///"+dbPath)
-	t.Setenv("SECURITY_SALT", "test-salt-at-least-32-characters-long-for-hmac")
-	t.Cleanup(func() { datasource.Drop("default") })
-
-	a := app.New()
-	datasource.Drop("default")
-	out := consoletest.NewStubOutput()
-	errOut := consoletest.NewStubOutput()
-	cio := console.NewConsoleIo(out, errOut, nil)
-	if code, err := console.NewCommandRunner(a, "cake").Run(context.Background(), []string{"cake", "migrations", "migrate"}, cio); err != nil || code != console.CodeSuccess {
-		t.Fatalf("migrate failed: code=%d err=%v out=%s errOut=%s", code, err, out.Output(), errOut.Output())
-	}
-
-	datasource.Drop("default")
-	if err := a.Bootstrap(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	h := cakehttp.NewServer(a, cakehttp.ServerConfig{}, slog.New(slog.DiscardHandler))
+	h := app.NewTestHandler(t)
 
 	// In-process sandbox-safe HTTP check (no TCP socket binding).
 	rec := httptest.NewRecorder()

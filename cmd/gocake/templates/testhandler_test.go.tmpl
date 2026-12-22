@@ -1,0 +1,38 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"testing"
+
+	"github.com/gocake-dev/gocake/cakehttp"
+	"github.com/gocake-dev/gocake/console"
+	"github.com/gocake-dev/gocake/console/consoletest"
+	"github.com/gocake-dev/gocake/datasource"
+)
+
+// NewTestHandler migrates an empty SQLite database in t.TempDir() and returns
+// the application on it, ready for httptest requests (no TCP socket).
+func NewTestHandler(t *testing.T) http.Handler {
+	t.Helper()
+	t.Setenv("DATABASE_URL", "sqlite:///"+filepath.Join(t.TempDir(), "test.sqlite"))
+	t.Setenv("SECURITY_SALT", "test-salt-at-least-32-characters-long-for-hmac")
+	datasource.Drop("default")
+	t.Cleanup(func() { datasource.Drop("default") })
+
+	a := New()
+	out, errOut := consoletest.NewStubOutput(), consoletest.NewStubOutput()
+	cio := console.NewConsoleIo(out, errOut, nil)
+	code, err := console.NewCommandRunner(a, "cake").Run(context.Background(), []string{"cake", "migrations", "migrate"}, cio)
+	if err != nil || code != console.CodeSuccess {
+		t.Fatalf("migrate failed: code=%d err=%v out=%s errOut=%s", code, err, out.Output(), errOut.Output())
+	}
+
+	datasource.Drop("default")
+	if err := a.Bootstrap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return cakehttp.NewServer(a, cakehttp.ServerConfig{}, slog.New(slog.DiscardHandler))
+}
