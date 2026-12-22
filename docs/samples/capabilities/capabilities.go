@@ -16,6 +16,7 @@ import (
 	"github.com/gocake-dev/gocake/cakehttp/client"
 	"github.com/gocake-dev/gocake/controller"
 	"github.com/gocake-dev/gocake/database"
+	"github.com/gocake-dev/gocake/event"
 	"github.com/gocake-dev/gocake/jobs"
 	"github.com/gocake-dev/gocake/migrations"
 	"github.com/gocake-dev/gocake/orm"
@@ -70,6 +71,30 @@ func InsertNotDone(ctx context.Context, items *orm.Table[Item], name string) (*I
 	item := &Item{Name: name}
 	err := items.SaveOrFail(ctx, item, orm.WriteZero("done"))
 	return item, err
+}
+
+// AddItemRules is the orm topic's example of an application rule and of the
+// timestamp behavior.
+func AddItemRules(items *orm.Table[Item]) {
+	items.OnBuildRules(func(_ context.Context, _ *event.Event, rules *orm.RulesChecker[Item]) error {
+		rules.Add(rules.IsUnique([]string{"owner_id", "name"}, "is taken"))
+		return nil
+	})
+	items.AddBehavior("Timestamp", &orm.TimestampBehavior{})
+}
+
+// NameValidator is the errors topic's example of a validator with a type rule.
+func NameValidator() *validation.Validator {
+	v := validation.NewValidator().
+		RequirePresence("name", validation.On(validation.OnCreate)).
+		Add("name", "type", validation.Rule{
+			Message: "must be a string", Last: true,
+			Func: func(value any, _ *validation.Context) (bool, string) {
+				_, ok := value.(string)
+				return ok, ""
+			}}).
+		NotBlank("name").MaxLength("name", 120)
+	return v
 }
 
 // JWTOwnership is the auth topic's example: the JWT flow identifies the

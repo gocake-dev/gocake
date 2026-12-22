@@ -88,3 +88,31 @@ func TestEgressExamples(t *testing.T) {
 		t.Fatalf("an http URL must be refused by the https-only policy, got %v", err)
 	}
 }
+
+// The orm topic's rule refuses a second row with the same owner and name.
+func TestItemRules(t *testing.T) {
+	ctx := context.Background()
+	_, items := openItems(t)
+	AddItemRules(items)
+	if _, err := InsertNotDone(ctx, items, "Draft"); err != nil {
+		t.Fatal(err)
+	}
+	again := &Item{Name: "Draft"}
+	saved, err := items.Save(ctx, again, orm.WriteZero("done"))
+	if err != nil || saved || len(again.Errors()) == 0 {
+		t.Fatalf("a duplicate: saved %v, errors %v, %v", saved, again.Errors(), err)
+	}
+}
+
+// The errors topic's validator refuses a value of the wrong JSON type.
+func TestNameValidator(t *testing.T) {
+	v := NameValidator()
+	for value, ok := range map[any]bool{"Draft": true, int64(12): false, true: false, "  ": false, nil: false} {
+		if errs := v.Validate(map[string]any{"name": value}, true); (len(errs) == 0) != ok {
+			t.Errorf("%#v: %v", value, errs)
+		}
+	}
+	if len(v.Validate(map[string]any{}, true)) == 0 || len(v.Validate(map[string]any{}, false)) != 0 {
+		t.Error("name must be required on create only")
+	}
+}

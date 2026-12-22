@@ -1,6 +1,6 @@
 {
   "topic": "orm",
-  "summary": "Typed tables and queries, entity marshalling, dirty tracking and zero-value writes.",
+  "summary": "Typed tables and queries, entity marshalling, dirty tracking, zero-value writes, rules and timestamps.",
   "imports": [
     "github.com/gocake-dev/gocake/orm"
   ],
@@ -19,17 +19,23 @@
         "func (t *Table[E]) Save(ctx context.Context, e *E, opts ...SaveOption) (bool, error)",
         "func (t *Table[E]) SaveOrFail(ctx context.Context, e *E, opts ...SaveOption) error",
         "func WriteZero(columns ...string) SaveOption",
-        "func (e *Entity) SetDirty(field string, dirty bool)"
+        "func (e *Entity) SetDirty(field string, dirty bool)",
+        "func (t *Table[E]) SetValidator(name string, v *validation.Validator) *Table[E]",
+        "func (t *Table[E]) OnBuildRules(fn BuildRulesCallback[E]) *Table[E]",
+        "func (c *RulesChecker[E]) IsUnique(fields []string, message string) RuleInvoker[E]",
+        "func TimestampsAt() *TimestampBehavior"
       ]
     }
   ],
-  "example": "item, err := items.Get(ctx, id)\nif err != nil {\n\treturn err\n}\nitem.Done = false\nreturn items.SaveOrFail(ctx, item)\n\nitem := &Item{Name: name}\nerr := items.SaveOrFail(ctx, item, orm.WriteZero(\"done\"))",
+  "example": "item, err := items.Get(ctx, id)\nif err != nil {\n\treturn err\n}\nitem.Done = false\nreturn items.SaveOrFail(ctx, item)\n\nitem := &Item{Name: name}\nerr := items.SaveOrFail(ctx, item, orm.WriteZero(\"done\"))\n\nitems.OnBuildRules(func(_ context.Context, _ *event.Event, rules *orm.RulesChecker[Item]) error {\n\trules.Add(rules.IsUnique([]string{\"owner_id\", \"name\"}, \"is taken\"))\n\treturn nil\n})\nitems.AddBehavior(\"Timestamp\", &orm.TimestampBehavior{})",
   "notes": [
     "Entities embed orm.Entity; items := orm.NewTable[Item](orm.TableConfig{Alias: \"Items\", Table: \"items\"}).",
     "Get and Find hydrate a snapshot and Save writes only the columns that differ from it: setting a loaded field to false, 0 or \"\" is saved with no option.",
     "A new or hand-built entity (&Item{...}) has no snapshot, so its zero-valued fields are left to the column default. Force them with orm.WriteZero(\"done\") or item.SetDirty(\"done\", true).",
     "NewEntity/PatchEntity set every key present in data: {\"done\": false} writes false, while a property a PATCH omits keeps its stored value.",
     "Save returns false when validation or a rule refuses the entity (the errors are on it); SaveOrFail returns an error instead.",
-    "Where takes map[string]any{\"Items.done\": false}; Get and FirstOrFail return a not-found error (404) for a missing row."
+    "Where takes map[string]any{\"Items.done\": false}; Get and FirstOrFail return a not-found error (404) for a missing row.",
+    "Rules run on Save against the database; a refusal is the scaffold's 422. In your own action return validation.NewFailedError(item.Errors()). See the errors topic for validators (SetValidator(orm.DefaultValidator, v)).",
+    "TimestampBehavior fills created and modified; TimestampsAt() fills created_at and updated_at."
   ]
 }

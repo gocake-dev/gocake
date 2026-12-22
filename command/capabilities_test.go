@@ -499,13 +499,13 @@ func TestCapabilitiesShowTopics(t *testing.T) {
 
 func TestCapabilitiesShowHighlights(t *testing.T) {
 	for topic, wants := range map[string][]string{
-		"scaffold":   {"scaffold.NewAPI", "Writes", "AllowAllWrites", "FormFields", "DeleteNoContent", "StrictJSON", "ScopeQuery", "ScopeMember", "BeforeMarshal", "AssociationOptions", "ReadAssociations", "authorization.BindScaffold", "ScopedFind", "LoadAuthorized", "routing.Resources"},
-		"orm":        {"*Table[E]", "Find()", "Where(", "Get(", "FirstOrFail", "All(", "NewEntity", "PatchEntity", "Save(", "SaveOrFail", `orm.WriteZero("done")`, "snapshot", "SetDirty"},
-		"auth":       {"authentication.NewJWTFlow", "JWTFlowConfig", "ServiceProvider", "Login(", "Refresh(", "Logout(", "IdentityEntity", "RequireIdentity", "RequireAuthController", "EnsureTokenSchema", "authorization.NewRolePermissionPolicy", "token_version"},
-		"migrations": {"NewSource", "BaseMigration", "Table(", "AddColumn", "AddTimestamps", "Create(ctx)", "cake migrations migrate"},
+		"scaffold":   {"scaffold.NewAPI", "Writes", "AllowAllWrites", "FormFields", "DeleteNoContent", "StrictJSON", "ScopeQuery", "ScopeMember", "BeforeMarshal", "AssociationOptions", "ReadAssociations", "authorization.BindScaffold", "ScopedFind", "LoadAuthorized", "routing.Resources", "paging.Settings", "MaxLimit", "Filters []Filter", "FilterSearch"},
+		"orm":        {"*Table[E]", "Find()", "Where(", "Get(", "FirstOrFail", "All(", "NewEntity", "PatchEntity", "Save(", "SaveOrFail", `orm.WriteZero("done")`, "snapshot", "SetDirty", "OnBuildRules", "IsUnique(", "orm.TimestampBehavior", "TimestampsAt", "SetValidator"},
+		"auth":       {"authentication.NewJWTFlow", "JWTFlowConfig", "ServiceProvider", "Login(", "Refresh(", "Logout(", "IdentityEntity", "RequireIdentity", "RequireAuthController", "EnsureTokenSchema", "authorization.NewRolePermissionPolicy", "token_version", "TokenMigrationVersion", "?token="},
+		"migrations": {"NewSource", "BaseMigration", "Table(", "AddColumn", "AddTimestamps", "AddIndex(", `"unique": true`, "Create(ctx)", "cake migrations migrate"},
 		"client":     {`import "github.com/gocake-dev/gocake/cakehttp/client"`, "DefaultEgressPolicy", "AllowedSchemes", "AllowedPorts", "AllowedCIDRs", "ValidateURL", "NewSafeHTTPClient", "WithTimeout", "ErrEgressBlocked"},
 		"jobs":       {"EnsureSchema", "NewRegistry", "Register[P any]", "NewQueue", "Enqueue(", "EnqueueTx", "RunAllPending", "RunEmbedded", "MigrationSource"},
-		"errors":     {"RespondJSON(", "RespondJSONError", "cakehttp.BindJSON[CreateItem]", "WithDisallowUnknownFields", "NewFailedError", "NewFieldError", "422"},
+		"errors":     {"RespondJSON(", "RespondJSONError", "cakehttp.BindJSON[CreateItem]", "WithDisallowUnknownFields", "NewFailedError", "NewFieldError", "422", "NewValidator()", "validation.Rule", "RuleFunc", "RequirePresence", "NotBlank", "InList"},
 	} {
 		_, out, _ := runCapabilities(t, topic)
 		for _, want := range wants {
@@ -542,7 +542,7 @@ func TestCapabilitiesIndexAllAndUnknown(t *testing.T) {
 		t.Errorf("the index of all names declarations, without their signatures:\n%s", all)
 	}
 	for _, want := range []string{
-		"scaffold.NewAPI", "scaffold.Scaffold{Writes AllowPublicWrites FormFields AddFields EditFields ReadAssociations DeleteNoContent StrictJSON ScopeQuery ScopeMember Authorize BeforeMarshal AfterSave AssociationOptions}", "scaffold.Scaffold.ScopedFind", "scaffold.AllowAllWrites",
+		"scaffold.NewAPI", "scaffold.Scaffold{Writes AllowPublicWrites FormFields AddFields EditFields ReadAssociations DeleteNoContent StrictJSON Paginate Filters ScopeQuery ScopeMember Authorize BeforeMarshal AfterSave AssociationOptions}", "scaffold.Scaffold.ScopedFind", "scaffold.AllowAllWrites",
 		"authorization.BindScaffold", "orm.WriteZero", "orm.Table.SaveOrFail", "orm.Query.FirstOrFail",
 		"authentication.NewJWTFlow", "authentication.RequireAuthController", "authorization.NewRolePermissionPolicy",
 		"migrations.Table.AddTimestamps", "client.NewSafeHTTPClient", "client.ErrEgressBlocked", "client.EgressPolicy{AllowedHosts AllowedSchemes",
