@@ -1218,6 +1218,7 @@ func buildLLMsIndex(pages map[string]docPage, baseURL string) string {
 	buf.WriteString("> Batteries-included, convention-over-configuration web and JSON REST API framework for Go (CakePHP 5 port). Generic ORM (`*orm.Table[E]`), declarative `*scaffold.Scaffold[E]` HTML/JSON CRUD, split Web+Bearer auth & OAuth2+PKCE, pure-Go DB-backed `jobs` & cron, `mailer` HTTP transports, `realtime` SSE/WebSockets, and zero-lock-in `deploy`.\n\n")
 
 	buf.WriteString("## Topic Slices\n\n")
+	buf.WriteString("The slices are on the documentation site (https://gocake-dev.github.io/gocake/), not in the Go module. Offline, use `go run ./cmd/cake capabilities show <topic>`.\n\n")
 	fmt.Fprintf(&buf, "Load only the topic slice matching your task instead of `%s`:\n\n", fullURL("/llms-full.txt"))
 	for _, spec := range llmsTopicSlices {
 		fmt.Fprintf(&buf, "- [%s](%s): %s\n", strings.TrimPrefix(spec.Title, "GoCake — "), fullURL("/"+spec.Filename), spec.Description)

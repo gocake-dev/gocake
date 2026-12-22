@@ -4,6 +4,8 @@
 
 ## Topic Slices
 
+The slices are on the documentation site (https://gocake-dev.github.io/gocake/), not in the Go module. Offline, use `go run ./cmd/cake capabilities show <topic>`.
+
 Load only the topic slice matching your task instead of `/llms-full.txt`:
 
 - [Scaffolding, Routing, Controllers & Views](/llms-scaffold.txt): `gocake new`, `*scaffold.Scaffold[E]`, `cake bake`, routing, forms, validation, templates.
