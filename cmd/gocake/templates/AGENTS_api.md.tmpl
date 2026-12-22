@@ -7,7 +7,7 @@ A **headless JSON API** on `github.com/gocake-dev/gocake`: no HTML or sessions.
 This guide is complete for CRUD, validation, paging, JWT login and tenant scoping. **Copy its tested examples; do not search the framework source or run `capabilities` for these topics.**
 
 1. Read `application.go`, `config/routes.go`, `migrations/migrations.go`, `testhandler_test.go`, then write all files in one step.
-2. One resource: `go run ./cmd/cake inspect --resource Items --json`; all: `inspect --summary`.
+2. One resource: `go run ./cmd/cake inspect --resource Rooms --json`; all: `inspect --summary`.
 3. Verify: `gofmt -l . && go vet ./... && go test ./...`
 
 A controller embeds `*scaffold.Scaffold[E]`, which serves index, view, add, edit and delete.
