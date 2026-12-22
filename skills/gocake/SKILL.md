@@ -35,6 +35,7 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
 4. **Load docs by topic slice (skip `llms-full.txt`)**:
    - Read `llms.txt` (<1,500 tokens), then load ONLY the relevant slice. Resolve every feed name below against one of:
      - **Online**: `https://gocake-dev.github.io/gocake/` (e.g. `https://gocake-dev.github.io/gocake/llms.txt`, `https://gocake-dev.github.io/gocake/llms-orm.txt`). Links inside the feeds that start with `/` are relative to that same base.
+     - **Offline (application or module cache)**: the Go module ships `llms.txt` but no `llms-<topic>.txt` slice. Use the application's `AGENTS.md` and `go run ./cmd/cake capabilities show <topic>`; do not look for slices.
      - **Offline (framework checkout)**: `llms.txt` is committed at the repository root; generate the slices with `hugo -s docs && go run ./scripts/docscheck/main.go llms docs/public`, then read `docs/public/llms-*.txt`.
    - Topic slices:
      - `llms-scaffold.txt` — `gocake new`, `scaffold`, `bake`, routing, controllers, views, forms, validation
