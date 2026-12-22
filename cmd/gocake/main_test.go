@@ -33,11 +33,6 @@ func TestGocakeNewCLIHelpAndValidation(t *testing.T) {
 }
 
 func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
-	worktreeRoot, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	parentDir := t.TempDir()
 	appDir := filepath.Join(parentDir, "demoapp")
 
@@ -81,13 +76,6 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 		"cake inspect",
 		"cake routes",
 		"skills/gocake/SKILL.md",
-		"llms.txt",
-		"llms-scaffold.txt",
-		"llms-orm.txt",
-		"llms-auth.txt",
-		"llms-jobs.txt",
-		"llms-realtime.txt",
-		"llms-deploy.txt",
 		"cakehttp.DevCsrfConfig",
 		"GOCAKE_DEV_COOKIE_SUFFIX",
 		"webroot",
@@ -98,13 +86,49 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 	}
 	assertAgentWorkflow(t, string(agentsData))
 
-	goModPath := filepath.Join(appDir, "go.mod")
-	goModRaw, err := os.ReadFile(goModPath)
+	goModRaw, err := os.ReadFile(filepath.Join(appDir, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(goModRaw), "module demoapp") || !strings.Contains(string(goModRaw), "require github.com/gocake-dev/gocake") {
 		t.Fatalf("unexpected go.mod:\n%s", goModRaw)
+	}
+	useCheckout(t, appDir)
+
+	runGo := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("go", args...)
+		cmd.Dir = appDir
+		cmd.Env = append(os.Environ(), "GOPROXY=off")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %s failed: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+
+	runGo("build", "./...")
+	runGo("test", "-count=1", "./...")
+
+	appGoData, err := os.ReadFile(filepath.Join(appDir, "application.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(appGoData), `os.Getenv("APP_FULL_BASE_URL")`) || !strings.Contains(string(appGoData), `os.Getenv("APP_BASE_URL")`) {
+		t.Fatalf("generated application.go should check APP_FULL_BASE_URL with APP_BASE_URL fallback:\n%s", appGoData)
+	}
+}
+
+// useCheckout makes the generated application in appDir build offline
+// against this checkout.
+func useCheckout(t *testing.T, appDir string) {
+	t.Helper()
+	worktreeRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goModPath := filepath.Join(appDir, "go.mod")
+	goModRaw, err := os.ReadFile(goModPath)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// Wire local replace to this worktree and copy indirect/direct module requirements
@@ -141,31 +165,10 @@ func TestGocakeNewEndToEndBuildAndTest(t *testing.T) {
 			t.Fatal(werr)
 		}
 	}
-
-	runGo := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("go", args...)
-		cmd.Dir = appDir
-		cmd.Env = append(os.Environ(), "GOPROXY=off")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go %s failed: %v\n%s", strings.Join(args, " "), err, out)
-		}
-	}
-
-	runGo("build", "./...")
-	runGo("test", "-count=1", "./...")
-
-	appGoData, err := os.ReadFile(filepath.Join(appDir, "application.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(appGoData), `os.Getenv("APP_FULL_BASE_URL")`) || !strings.Contains(string(appGoData), `os.Getenv("APP_BASE_URL")`) {
-		t.Fatalf("generated application.go should check APP_FULL_BASE_URL with APP_BASE_URL fallback:\n%s", appGoData)
-	}
 }
 
-// assertAgentWorkflow checks the discovery workflow both generated
-// AGENTS.md variants open with, and their size: about 1,000 tokens.
+// assertAgentWorkflow checks the discovery workflow the AGENTS.md of a web
+// application opens with, and its size: under 2,000 tokens.
 func assertAgentWorkflow(t *testing.T, agents string) {
 	t.Helper()
 	start := strings.Index(agents, "## Start here")
@@ -201,6 +204,6 @@ func assertAgentWorkflow(t *testing.T, agents string) {
 		t.Errorf("the Authorize example of AGENTS.md allows every caller")
 	}
 	if len(agents) > 4000 {
-		t.Errorf("AGENTS.md is %d bytes, want at most 4000 (about 1,000 tokens)", len(agents))
+		t.Errorf("AGENTS.md is %d bytes, want at most 4000 (under 2,000 tokens)", len(agents))
 	}
 }

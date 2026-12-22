@@ -1,0 +1,110 @@
+package app_test
+
+import (
+	"net/http"
+	"testing"
+
+	app "guideapp"
+)
+
+func errorsOf(t *testing.T, body map[string]any) map[string]any {
+	t.Helper()
+	errs, ok := body["errors"].(map[string]any)
+	if !ok {
+		t.Fatalf("no errors object in %v", body)
+	}
+	return errs
+}
+
+// TestGuideRules checks what the guide's Rules section states.
+func TestGuideRules(t *testing.T) {
+	h := app.NewTestHandler(t)
+	const rooms, one = "/api/v1/rooms", "/api/v1/rooms/1"
+	tok := signUp(t, h, "ann@example.com")
+	list := func(query string, status int) []any {
+		t.Helper()
+		got, _ := send(t, h, tok, "GET", rooms+query, "", status)["rooms"].([]any)
+		return got
+	}
+
+	// Paging: an empty list is [], not null.
+	if got := list("", 200); got == nil || len(got) != 0 {
+		t.Fatalf("empty list = %v", got)
+	}
+	for _, label := range []string{"Ash", "Bay", "Cork"} {
+		send(t, h, tok, "POST", rooms, `{"label":"`+label+`","capacity":4}`, 201)
+	}
+	if got := list("?page=2&limit=2", 200); len(got) != 1 {
+		t.Fatalf("second page = %v", got)
+	}
+	list("?page=9", 404)
+	for query, want := range map[string]float64{"": 20, "?limit=500": 100, "?limit=0": 1} {
+		if got := send(t, h, tok, "GET", rooms+query, "", 200)["paging"].(map[string]any)["per_page"]; got != want {
+			t.Errorf("%q: per_page = %v, want %v", query, got, want)
+		}
+	}
+	if got := list("?sort=label&direction=desc", 200); got[0].(map[string]any)["label"] != "Cork" {
+		t.Errorf("sorted = %v", got)
+	}
+
+	// Filters.
+	for query, want := range map[string]int{"?bookable=x": 3, "?bookable=false": 0, "?q=As": 1, "?q=zz": 0, "?capacity=1": 3} {
+		if got := list(query, 200); got == nil || len(got) != want {
+			t.Errorf("%s = %v, want %d rooms", query, got, want)
+		}
+	}
+
+	// Validation, types and null: one key per refused property.
+	for body, field := range map[string]string{
+		`{"label":12,"capacity":4}`:                    "label",
+		`{"label":"  ","capacity":4}`:                  "label",
+		`{"label":null,"capacity":4}`:                  "label",
+		`{"label":"A","capacity":"4"}`:                 "capacity",
+		`{"label":"A","capacity":4.5}`:                 "capacity",
+		`{"label":"A","capacity":true}`:                "capacity",
+		`{"label":"A","capacity":4,"bookable":"true"}`: "bookable",
+		`{"label":"A","capacity":4,"bookable":null}`:   "bookable",
+		`{"label":"A","capacity":4,"nope":1}`:          "nope",
+		`{"label":"A","capacity":4,"id":7}`:            "id",
+	} {
+		errs := errorsOf(t, send(t, h, tok, "POST", rooms, body, 422))
+		if len(errs) != 1 || errs[field] == nil {
+			t.Errorf("%s: errors = %v, want %s only", body, errs, field)
+		}
+	}
+
+	// Statuses.
+	for _, body := range []string{`{"label":`, ``, `[1]`, `"x"`} {
+		send(t, h, tok, "POST", rooms, body, 400)
+	}
+	send(t, h, tok, "GET", rooms+"/x", "", 404)
+	send(t, h, tok, "PATCH", rooms+"/99", `{}`, 404)
+	send(t, h, tok, "DELETE", rooms+"/99", ``, 404)
+	send(t, h, "", "DELETE", one, "", 401)
+	send(t, h, "bad.token.here", "DELETE", one, "", 401)
+	send(t, h, tok, "POST", "/api/v1/items", `{"name":"A"}`, 403)
+	send(t, h, "", "POST", "/api/v1/auth/register", `[`, 400)
+	if errs := errorsOf(t, send(t, h, "", "POST", "/api/v1/auth/register", `{"team":1,"email":2,"password":1234567890}`, 422)); len(errs) != 3 {
+		t.Errorf("register errors = %v", errs)
+	}
+
+	// Partial updates and zero values, with both methods.
+	for _, method := range []string{http.MethodPut, http.MethodPatch} {
+		send(t, h, tok, method, one, `{"bookable":true}`, 200)
+		send(t, h, tok, method, one, `{"bookable":false}`, 200)
+		room := send(t, h, tok, "GET", one, "", 200)["room"].(map[string]any)
+		if room["bookable"] != false || room["label"] != "Ash" || room["capacity"] != 4.0 {
+			t.Errorf("after %s: %v", method, room)
+		}
+	}
+}
+
+// TestGuideWithoutStrictJSON runs with StrictJSON off.
+func TestGuideWithoutStrictJSON(t *testing.T) {
+	h := app.NewTestHandler(t)
+	tok := signUp(t, h, "ann@example.com")
+	room := send(t, h, tok, "POST", "/api/v1/rooms", `{"label":"A","capacity":4,"id":7,"nope":1}`, 201)["room"].(map[string]any)
+	if room["id"] != 1.0 || room["nope"] != nil {
+		t.Fatalf("room = %v", room)
+	}
+}

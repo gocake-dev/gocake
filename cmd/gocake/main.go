@@ -73,6 +73,7 @@ var generatedAPIFiles = []fileMapping{
 	{"templates/AGENTS_api.md.tmpl", "AGENTS.md"},
 	{"templates/application_api.go.tmpl", "application.go"},
 	{"templates/application_api_test.go.tmpl", "application_test.go"},
+	{"templates/testhandler_test.go.tmpl", "testhandler_test.go"},
 	{"templates/cmd_cake_main.go.tmpl", "cmd/cake/main.go"},
 	{"templates/config_routes_api.go.tmpl", "config/routes.go"},
 	{"templates/migrations_migrations.go.tmpl", "migrations/migrations.go"},
