@@ -1,10 +1,19 @@
 package app_test
 
 import (
+	"context"
+	"maps"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	app "guideapp"
+	"guideapp/model"
+
+	"github.com/gocake-dev/gocake/orm"
 )
 
 func errorsOf(t *testing.T, body map[string]any) map[string]any {
@@ -19,7 +28,7 @@ func errorsOf(t *testing.T, body map[string]any) map[string]any {
 // TestGuideRules checks what the guide's Rules section states.
 func TestGuideRules(t *testing.T) {
 	h := app.NewTestHandler(t)
-	const rooms, one = "/api/v1/rooms", "/api/v1/rooms/1"
+	const rooms, one = "/rooms", "/rooms/1"
 	tok := signUp(t, h, "ann@example.com")
 	list := func(query string, status int) []any {
 		t.Helper()
@@ -82,9 +91,9 @@ func TestGuideRules(t *testing.T) {
 	send(t, h, tok, "DELETE", rooms+"/99", ``, 404)
 	send(t, h, "", "DELETE", one, "", 401)
 	send(t, h, "bad.token.here", "DELETE", one, "", 401)
-	send(t, h, tok, "POST", "/api/v1/items", `{"name":"A"}`, 403)
-	send(t, h, "", "POST", "/api/v1/auth/register", `[`, 400)
-	if errs := errorsOf(t, send(t, h, "", "POST", "/api/v1/auth/register", `{"team":1,"email":2,"password":1234567890}`, 422)); len(errs) != 3 {
+	send(t, h, tok, "POST", "/items", `{"name":"A"}`, 403)
+	send(t, h, "", "POST", "/auth/register", `[`, 400)
+	if errs := errorsOf(t, send(t, h, "", "POST", "/auth/register", `{"team":1,"email":2,"password":1234567890}`, 422)); len(errs) != 3 {
 		t.Errorf("register errors = %v", errs)
 	}
 
@@ -99,11 +108,103 @@ func TestGuideRules(t *testing.T) {
 	}
 }
 
+// TestGuideSecurity checks what the guide's tests, kept short, leave out.
+func TestGuideSecurity(t *testing.T) {
+	h := app.NewTestHandler(t)
+	status := func(method, path, authorization, body string) int {
+		req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if authorization != "" {
+			req.Header.Set("Authorization", authorization)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// Users are answered without their password hash.
+	const ann, tools = `{"team":"T","email":"ann@example.com","password":"long enough"}`, "/tools"
+	fields := func(user any) string {
+		return strings.Join(slices.Sorted(maps.Keys(user.(map[string]any))), " ")
+	}
+	registered := send(t, h, "", "POST", "/auth/register", ann, 201)
+	login := send(t, h, "", "POST", "/auth/login", ann, 200)
+	if a, b := fields(registered["user"]), fields(login["user"]); a != "email id team_id" || b != a {
+		t.Errorf("user fields: %q and %q", a, b)
+	}
+	tok, bob := login["access_token"].(string), signUp(t, h, "bob@example.com")
+
+	// Only "Authorization: Bearer <token>" signs in, on every write.
+	send(t, h, tok, "POST", "/rooms", `{"label":"Oak","capacity":4}`, 201)
+	send(t, h, tok, "POST", tools, `{"serial":"A1","on_loan":true}`, 201)
+	for _, r := range [][3]string{
+		{"POST", "/rooms", `{"label":"Elm","capacity":4}`}, {"PATCH", "/rooms/1", `{}`}, {"DELETE", "/rooms/1", ""},
+		{"GET", tools, ""}, {"POST", tools, `{"serial":"A2"}`}, {"PATCH", tools + "/1", `{}`}, {"DELETE", tools + "/1", ""}, {"POST", tools + "/1/return", ""},
+	} {
+		if got := status(r[0], r[1]+"?token="+tok, "", r[2]); got != 401 {
+			t.Errorf("%s %s with ?token= is %d", r[0], r[1], got)
+		}
+		if got := status(r[0], r[1], tok, r[2]); got != 401 {
+			t.Errorf("%s %s with a bare token is %d", r[0], r[1], got)
+		}
+	}
+
+	// Each team sees and changes its own rows only, and keeps them.
+	if tool := send(t, h, bob, "POST", tools, `{"serial":"B1"}`, 201)["tool"].(map[string]any); tool["team_id"] != 2.0 {
+		t.Errorf("bob's tool = %v", tool)
+	}
+	for _, c := range []struct{ token, own, other string }{{tok, "/1", "/2"}, {bob, "/2", "/1"}} {
+		if list := send(t, h, c.token, "GET", tools, "", 200)["tools"].([]any); len(list) != 1 {
+			t.Errorf("list = %v", list)
+		}
+		for _, method := range []string{"GET", "PUT", "PATCH", "DELETE"} {
+			send(t, h, c.token, method, tools+c.other, `{}`, 404)
+		}
+		send(t, h, c.token, "POST", tools+c.other+"/return", "", 404)
+		send(t, h, c.token, "PATCH", tools+c.own, `{"team_id":9}`, 422)
+	}
+	send(t, h, tok, "POST", tools+"/1/return", "", 200)
+	if tool := send(t, h, tok, "GET", tools+"/1", "", 200)["tool"].(map[string]any); tool["on_loan"] != false || tool["team_id"] != 1.0 {
+		t.Errorf("the returned tool = %v", tool)
+	}
+
+	// BindJSON accepts null as an empty value; the actions still refuse it.
+	send(t, h, "", "POST", "/auth/register", `null`, 422)
+	send(t, h, "", "POST", "/auth/login", `null`, 401)
+}
+
+// TestGuideRegisterRace registers one email from several requests at once: one
+// succeeds, the others are 422, and no team is left without its user.
+func TestGuideRegisterRace(t *testing.T) {
+	h := app.NewTestHandler(t)
+	codes := make([]int, 4)
+	bodies := make([]string, len(codes))
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Go(func() {
+			req := httptest.NewRequest("POST", "/api/v1/auth/register", strings.NewReader(`{"team":"T","email":"ann@example.com","password":"long enough"}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			codes[i], bodies[i] = rec.Code, rec.Body.String()
+		})
+	}
+	wg.Wait()
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{201, 422, 422, 422}) {
+		t.Errorf("statuses = %v\n%s", codes, strings.Join(bodies, "\n"))
+	}
+	teams, err := orm.NewTable[model.Team](orm.TableConfig{Alias: "Teams"}).Find().All(context.Background())
+	if err != nil || len(teams) != 1 {
+		t.Errorf("teams = %v, %v", teams, err)
+	}
+}
+
 // TestGuideWithoutStrictJSON runs with StrictJSON off.
 func TestGuideWithoutStrictJSON(t *testing.T) {
 	h := app.NewTestHandler(t)
 	tok := signUp(t, h, "ann@example.com")
-	room := send(t, h, tok, "POST", "/api/v1/rooms", `{"label":"A","capacity":4,"id":7,"nope":1}`, 201)["room"].(map[string]any)
+	room := send(t, h, tok, "POST", "/rooms", `{"label":"A","capacity":4,"id":7,"nope":1}`, 201)["room"].(map[string]any)
 	if room["id"] != 1.0 || room["nope"] != nil {
 		t.Fatalf("room = %v", room)
 	}

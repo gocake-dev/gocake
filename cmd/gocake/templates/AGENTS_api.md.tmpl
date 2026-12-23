@@ -4,7 +4,7 @@ A **headless JSON API** on `github.com/gocake-dev/gocake`: no HTML or sessions.
 
 ## Start here
 
-This guide is complete for CRUD, validation, paging, JWT login and tenant scoping. **Copy its tested examples; do not search the framework source or run `capabilities` for these topics.**
+For CRUD, validation, paging, JWT login and tenant scoping, **copy the tested examples below; do not search the framework source or run `capabilities`.**
 
 1. Read `application.go`, `config/routes.go`, `migrations/migrations.go`, `testhandler_test.go`, then write all files in one step.
 2. One resource: `go run ./cmd/cake inspect --resource Rooms --json`; all: `inspect --summary`.
@@ -186,6 +186,7 @@ import (
 	"strings"
 
 	"github.com/gocake-dev/gocake/authentication"
+	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/event"
 	"github.com/gocake-dev/gocake/orm"
 	"github.com/gocake-dev/gocake/validation"
@@ -229,8 +230,8 @@ func NewUsersTable() *UsersTable {
 	return t
 }
 
-// Register creates a team and its first user. Take a tenant id from the client
-// only if the spec demands it: anyone could join any team.
+// Register creates a team and its first user. A client-sent tenant id lets anyone
+// join any team: require an invitation, or if the spec insists, report the risk.
 func (t *UsersTable) Register(ctx context.Context, data map[string]any) (*User, error) {
 	if errs := t.input.ValidateContext(ctx, data, true, validation.ValidateOptions{}); len(errs) > 0 {
 		return nil, validation.NewFailedError(errs) // 422
@@ -252,6 +253,9 @@ func (t *UsersTable) Register(ctx context.Context, data map[string]any) (*User, 
 		}
 		return err
 	})
+	if database.IsUniqueViolation(err) { // lost a race with the same email
+		err = validation.NewFieldError("email", "_isUnique", "is already registered")
+	}
 	return user, err
 }
 
@@ -307,7 +311,7 @@ func (c *AuthController) Register(ctx context.Context) error {
 	return c.RespondJSON(http.StatusCreated, map[string]any{"user": user})
 }
 
-// Login answers 200 {"user", "access_token", "refresh_token", ...} or 401.
+// Login answers {"user", "access_token", "refresh_token", ...} or 401.
 func (c *AuthController) Login(ctx context.Context) error {
 	in, err := cakehttp.BindJSON[struct{ Email, Password string }](c.Request())
 	if err != nil {
@@ -323,26 +327,15 @@ func (c *AuthController) Login(ctx context.Context) error {
 	return c.RespondJSON(http.StatusOK, pair)
 }
 
-// JWTFlow alone also accepts a token without "Bearer" or in ?token=, which
-// leaks into logs.
-type bearerController struct {
-	authentication.RequireAuthController
-}
-
-func (c *bearerController) BeforeFilter(ctx context.Context) error {
-	scheme, _, _ := strings.Cut(c.Request().HeaderLine("Authorization"), " ")
-	if !strings.EqualFold(scheme, "Bearer") {
-		return authentication.ErrUnauthenticated
-	}
-	return c.RequireAuthController.BeforeFilter(ctx)
-}
-
-// currentUser returns the signed-in user or a 401 error.
+// currentUser returns the signed-in user or a 401 error. It requires the Bearer
+// scheme: JWTFlow alone also accepts ?token=, which leaks into logs.
 func currentUser(c controller.Controller) (*model.User, error) {
 	if r, ok := c.(interface {
 		Request() *cakehttp.ServerRequest
 	}); ok {
-		if user, ok := authentication.IdentityEntity[model.User](r.Request()); ok {
+		scheme, _, _ := strings.Cut(r.Request().HeaderLine("Authorization"), " ")
+		user, ok := authentication.IdentityEntity[model.User](r.Request())
+		if ok && strings.EqualFold(scheme, "Bearer") {
 			return user, nil
 		}
 	}
@@ -359,6 +352,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/gocake-dev/gocake/authentication"
 	"github.com/gocake-dev/gocake/controller"
 	"github.com/gocake-dev/gocake/orm"
 	"github.com/gocake-dev/gocake/scaffold"
@@ -367,7 +361,7 @@ import (
 )
 
 type ToolsController struct {
-	bearerController
+	authentication.RequireAuthController
 	*scaffold.Scaffold[model.Tool]
 	tools *orm.Table[model.Tool]
 }
@@ -386,7 +380,7 @@ func NewToolsController(tools *orm.Table[model.Tool]) *ToolsController {
 		}
 		return q.Where(map[string]any{"Tools.team_id": user.TeamID}), nil
 	}
-	// Any member may write; check roles here. tool is the loaded row.
+	// Any member may write; check roles here.
 	s.Authorize = func(_ context.Context, c controller.Controller, _ string, tool *model.Tool) error {
 		_, err := currentUser(c)
 		return err
@@ -415,7 +409,7 @@ func (c *ToolsController) GiveBack(ctx context.Context, id string) error {
 }
 ```
 
-**`api_test.go`** (both examples)
+**`api_test.go`**
 
 ```go
 package app_test
@@ -430,10 +424,10 @@ import (
 	app "[[.Module]]"
 )
 
-// send checks the status and returns the JSON body.
+// send requests a path under /api/v1, checks the status and returns the JSON.
 func send(t *testing.T, h http.Handler, token, method, path, body string, want int) map[string]any {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -450,57 +444,58 @@ func send(t *testing.T, h http.Handler, token, method, path, body string, want i
 
 // signUp registers a user with a new team and returns a token.
 func signUp(t *testing.T, h http.Handler, email string) string {
-	send(t, h, "", "POST", "/api/v1/auth/register", `{"team":"T","email":"`+email+`","password":"long enough"}`, 201)
-	return send(t, h, "", "POST", "/api/v1/auth/login", `{"email":"`+email+`","password":"long enough"}`, 200)["access_token"].(string)
+	send(t, h, "", "POST", "/auth/register", `{"team":"T","email":"`+email+`","password":"long enough"}`, 201)
+	return send(t, h, "", "POST", "/auth/login", `{"email":"`+email+`","password":"long enough"}`, 200)["access_token"].(string)
 }
 
 func TestRooms(t *testing.T) {
 	h := app.NewTestHandler(t)
 	token := signUp(t, h, "ann@example.com")
 
-	send(t, h, "", "POST", "/api/v1/rooms", `{"label":"Oak","capacity":4}`, 401)
-	room := send(t, h, token, "POST", "/api/v1/rooms", `{"label":"Oak","capacity":4}`, 201)["room"].(map[string]any)
+	send(t, h, "", "POST", "/rooms?token="+token, `{"label":"Oak","capacity":4}`, 401)
+	room := send(t, h, token, "POST", "/rooms", `{"label":"Oak","capacity":4}`, 201)["room"].(map[string]any)
 	if room["bookable"] != true {
 		t.Fatalf("room = %v", room)
 	}
-	send(t, h, token, "POST", "/api/v1/rooms", `{"label":"Elm","capacity":9,"bookable":false}`, 201)
+	send(t, h, token, "POST", "/rooms", `{"label":"Elm","capacity":9,"bookable":false}`, 201)
 
 	for _, body := range []string{`{}`, `{"label":12,"capacity":4}`, `{"label":"A","capacity":0}`} {
-		send(t, h, token, "POST", "/api/v1/rooms", body, 422)
+		send(t, h, token, "POST", "/rooms", body, 422)
 	}
-	send(t, h, token, "POST", "/api/v1/rooms", `{"label":`, 400)
+	send(t, h, token, "POST", "/rooms", `{"label":`, 400)
 
-	if rooms := send(t, h, "", "GET", "/api/v1/rooms?bookable=false", "", 200)["rooms"].([]any); len(rooms) != 1 {
+	if rooms := send(t, h, "", "GET", "/rooms?bookable=false", "", 200)["rooms"].([]any); len(rooms) != 1 {
 		t.Fatalf("rooms = %v", rooms)
 	}
 
-	send(t, h, token, "PATCH", "/api/v1/rooms/1", `{"bookable":false}`, 200)
-	room = send(t, h, "", "GET", "/api/v1/rooms/1", "", 200)["room"].(map[string]any)
+	send(t, h, token, "PATCH", "/rooms/1", `{"bookable":false}`, 200)
+	room = send(t, h, "", "GET", "/rooms/1", "", 200)["room"].(map[string]any)
 	if room["bookable"] != false || room["label"] != "Oak" {
 		t.Fatalf("room = %v", room)
 	}
 
-	send(t, h, token, "DELETE", "/api/v1/rooms/1", "", 204)
+	send(t, h, token, "DELETE", "/rooms/1", "", 204)
 }
 
 func TestToolsBelongToATeam(t *testing.T) {
 	h := app.NewTestHandler(t)
 	ann, bob := signUp(t, h, "ann@example.com"), signUp(t, h, "bob@example.com")
-	send(t, h, "", "POST", "/api/v1/auth/register", `{"team":"T","email":"ANN@example.com","password":"long enough"}`, 422)
-	send(t, h, "", "POST", "/api/v1/auth/login", `{"email":"ann@example.com","password":"wrong"}`, 401)
+	send(t, h, "", "POST", "/auth/register", `{"team":"T","email":"ANN@example.com","password":"long enough"}`, 422)
+	send(t, h, "", "POST", "/auth/login", `{"email":"ann@example.com","password":"wrong"}`, 401)
 
-	send(t, h, "", "GET", "/api/v1/tools?token="+ann, "", 401)
-	send(t, h, ann, "POST", "/api/v1/tools", `{"serial":"S1","on_loan":true}`, 201)
-	send(t, h, ann, "POST", "/api/v1/tools", `{"serial":"S2","team_id":2}`, 422)
+	send(t, h, "", "GET", "/tools?token="+ann, "", 401)
+	send(t, h, ann, "POST", "/tools", `{"serial":"S1","on_loan":true}`, 201)
+	send(t, h, ann, "POST", "/tools", `{"serial":"S2","team_id":2}`, 422)
 
-	if list := send(t, h, bob, "GET", "/api/v1/tools", "", 200)["tools"].([]any); len(list) != 0 {
+	send(t, h, bob, "POST", "/tools", `{"serial":"B1"}`, 201)
+	if list := send(t, h, bob, "GET", "/tools", "", 200)["tools"].([]any); len(list) != 1 {
 		t.Fatalf("bob sees %v", list)
 	}
 	for _, method := range []string{"GET", "PATCH", "DELETE"} {
-		send(t, h, bob, method, "/api/v1/tools/1", `{}`, 404)
+		send(t, h, bob, method, "/tools/1", `{}`, 404)
 	}
-	send(t, h, bob, "POST", "/api/v1/tools/1/return", "", 404)
-	if tool := send(t, h, ann, "POST", "/api/v1/tools/1/return", "", 200)["tool"].(map[string]any); tool["on_loan"] != false {
+	send(t, h, bob, "POST", "/tools/1/return", "", 404)
+	if tool := send(t, h, ann, "POST", "/tools/1/return", "", 200)["tool"].(map[string]any); tool["on_loan"] != false {
 		t.Fatalf("tool = %v", tool)
 	}
 }
@@ -508,7 +503,7 @@ func TestToolsBelongToATeam(t *testing.T) {
 
 ## Example: wiring
 
-**`migrations/migrations.go`**: append to the chain in `Source()`. Versions are unique and run in order.
+**`migrations/migrations.go`**: append to the chain in `Source()`. Import `authentication`. Versions are unique and ordered.
 
 ```go
 		Add(authentication.TokenMigrationVersion, &authentication.CreateAuthTokens{}). // Login needs it
@@ -529,7 +524,7 @@ func TestToolsBelongToATeam(t *testing.T) {
 		v1.Method("POST", "/auth/login", "Auth::login", routing.RouteOptions{})
 ```
 
-**`application.go`**: in `New()`, before `return &Application{`. Import `[[.Module]]/model` and `appcontroller "[[.Module]]/controller"` if missing.
+**`application.go`**: in `New()`, before `return &Application{`. Import `authentication`, `[[.Module]]/model` and `appcontroller "[[.Module]]/controller"`.
 
 ```go
 	rooms, users, tools := model.NewRoomsTable(), model.NewUsersTable(), model.NewToolsTable()
@@ -550,15 +545,15 @@ Add the field `auth *authentication.JWTFlow[model.User]` to `Application`, retur
 
 **Paging.** Lists are `{"rooms": [...], "paging": {...}}`, `[]` when empty. `?page=`, `?limit=` (default 20, clamped to 1..100; `Settings.Limit`, `MaxLimit`), `?sort=` and `?direction=` need no code. A page past the last is 404.
 
-**Filters.** Only declared `Filters` apply, together with paging. A value that does not parse (`?bookable=x`) is ignored; an unmatched one is `[]`. `FilterSearch` is `LIKE`: case-sensitive on PostgreSQL.
+**Filters.** Only declared `Filters` apply. A value that does not parse (`?bookable=x`) is ignored. `FilterSearch` is `LIKE`: case-sensitive on PostgreSQL.
 
-**Validation.** Also: `InList("state", []any{"open", "closed"})`, `MinLength`, `NonNegativeInteger`, `Regex`; override a text with `validation.Message("...")`. `NotEmptyString` accepts `"  "`; `NotBlank` does not. `null` is 422 unless `AllowEmptyString("field")`. Database checks go in `OnBuildRules`.
+**Validation.** Also: `InList("state", []any{"open", "closed"})`, `MinLength`, `NonNegativeInteger`, `Regex`. `NotEmptyString` accepts `"  "`; `NotBlank` does not. `null` is 422 unless `AllowEmptyString("field")`. Database checks go in `OnBuildRules`.
 
 **Unknown or server-owned properties** are 422 with `StrictJSON`; without it they are ignored, never stored.
 
 | Status | Returned errors become JSON |
 |---|---|
-| 400 | malformed or empty JSON, or not an object (`StrictJSON`, `BindJSON`) |
+| 400 | malformed or empty JSON, or not an object (`BindJSON` accepts `null`) |
 | 401 | `authentication.ErrUnauthenticated` |
 | 403 | write not enabled, or no `Authorize`; `cakehttp.NewForbiddenError("...")` |
 | 404 | no such row, a row outside `ScopeQuery`, or a non-numeric id |
@@ -566,12 +561,12 @@ Add the field `auth *authentication.JWTFlow[model.User]` to `Application`, retur
 
 **Partial updates and zeros.** PUT and PATCH change only the properties sent and store `false`, `0` and `""` as sent. Saving a loaded entity writes the fields you changed. A new struct literal skips zero fields (the column default wins); force them with `SaveOrFail(ctx, e, orm.WriteZero("on_loan"))`.
 
-**Custom actions** look like `GiveBack`. Load one row with `LoadAuthorized`, many with `q, err := c.ScopedFind(ctx, c)` and `q.All(ctx)`: both keep the tenant scope.
+**Custom actions** look like `GiveBack`. Load one row with `LoadAuthorized`, many with `q, err := c.ScopedFind(ctx, c)` and `q.All(ctx)`: both keep the tenant scope, but neither checks `s.Writes`.
 
-**No authentication wanted?** Replace `Authorize` with `s.AllowPublicWrites = true` and report it; never to silence a 403.
+**Public writes:** only for a local demo or a spec without authentication, set `s.AllowPublicWrites = true` instead of `Authorize` and report it. Never use it to silence a 403.
 
-**Other topics:** `go run ./cmd/cake capabilities show client` (outbound HTTP), `jobs`, `auth` (roles, refresh, logout), `orm`. API contracts: `inspect --openapi`, `inspect --ts-types`.
+**Other topics:** `go run ./cmd/cake capabilities show client` (outbound HTTP), `jobs`, `auth` (roles, refresh), `orm`. API contracts: `inspect --openapi`, `inspect --ts-types`.
 
 ## The starter resource
 
-`controller/items_controller.go` is **read-only**: writes answer 403 until it sets `s.Writes` and `s.Authorize`, as `Rooms` does. `application_test.go` asserts that; update it when you enable writes.
+`controller/items_controller.go` is **read-only**: writes answer 403 until it sets `s.Writes` and `s.Authorize`, as `Rooms` does. `application_test.go` asserts that; update it with them.

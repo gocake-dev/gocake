@@ -31,7 +31,7 @@ func openItems(t *testing.T) (*database.Connection, *orm.Table[Item]) {
 	}
 	conn := raw.(*database.Connection)
 	// done has no default: an insert that leaves it out fails.
-	ddl := `CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(120) NOT NULL, done BOOLEAN NOT NULL, owner_id INTEGER NOT NULL DEFAULT 0)`
+	ddl := `CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(120) NOT NULL, done BOOLEAN NOT NULL, owner_id INTEGER NOT NULL DEFAULT 0, created DATETIME, modified DATETIME)`
 	if _, err := conn.Execute(context.Background(), ddl); err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +94,13 @@ func TestItemRules(t *testing.T) {
 	ctx := context.Background()
 	_, items := openItems(t)
 	AddItemRules(items)
-	if _, err := InsertNotDone(ctx, items, "Draft"); err != nil {
+	first, err := InsertNotDone(ctx, items, "Draft")
+	if err != nil {
 		t.Fatal(err)
+	}
+	stored, err := items.Get(ctx, first.ID)
+	if err != nil || stored.Created.IsZero() || stored.Modified.IsZero() {
+		t.Fatalf("timestamps were not stored: %+v, %v", stored, err)
 	}
 	again := &Item{Name: "Draft"}
 	saved, err := items.Save(ctx, again, orm.WriteZero("done"))

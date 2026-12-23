@@ -31,6 +31,9 @@ type Item struct {
 	Name    string `json:"name"`
 	Done    bool   `json:"done"`
 	OwnerID int    `json:"owner_id"`
+
+	Created  time.Time `json:"created"`
+	Modified time.Time `json:"modified"`
 }
 
 // User is the account the JWT flow signs in.
