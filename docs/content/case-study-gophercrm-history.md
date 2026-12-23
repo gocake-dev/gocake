@@ -10,7 +10,7 @@ This study documents **empirical, reproducible measurements** comparing two real
 1. **GopherCRM v1** ([`florinel-chis/GopherCRM`](https://github.com/florinel-chis/GopherCRM)): a production-stable self-hosted CRM built directly on standard Go libraries and hand-wired packages (router, ORM/SQL helpers, JWT/OIDC/SCIM, background workers, webhooks, and React UI) without a full-stack convention framework.
 2. **GopherCRM v2** ([`gocake-dev/gophercrm`](https://github.com/gocake-dev/gophercrm), `v2.0.0-alpha.1`): a headless JSON API + React/Vite rewrite built on **GoCake `v0.4.0`** (`scaffold.NewAPI`, `*orm.Table[E]`, `authentication.NewJWTFlow`, `authorization.RolePermissionPolicy`, `jobs.RunEmbedded`, and `client.NewSafeHTTPClient`).
 
-> **Scope & Epistemic Discipline:** This page is **Study 1 (Historical Evidence)**. It reports exact codebase measurements and maintenance commit anatomy from frozen git commits. Because GopherCRM v1 and v2 were built at different times with different feature scopes and incomplete historical session logs, **Study 1 does not claim a causal historical token multiplier**. Controlled, matched-task token measurements belong to **Study 2**.
+> **Scope & Epistemic Discipline:** This page is **Study 1 (Historical Evidence)**. It reports exact codebase measurements and maintenance commit anatomy from frozen git commits. Because GopherCRM v1 and v2 were built at different times with different feature scopes and incomplete historical session logs, **Study 1 does not claim a causal historical token multiplier**. Controlled, matched-task token measurements are reported in [Study 2 (Controlled Build–Change–Maintain Benchmark)](../case-study-controlled-benchmark/).
 
 ## 1. Reproducible Codebase Size Across Frozen Snapshots
 
@@ -57,7 +57,7 @@ We also audited available historical coding-agent session logs (deduplicated by 
 **Why no historical token multiplier is claimed:**
 1. The v1 log window is incomplete (missing initial build) and spans a far larger codebase and feature set than v2.
 2. Coding-agent models, context sizes, and prompting workflows evolved between v1 and v2.
-3. Fair token-efficiency claims require **controlled, matched-task experiments** holding the task specification, acceptance tests, model configuration, and tool permissions constant across arms — which is the subject of **Study 2**.
+3. Fair token-efficiency claims require **controlled, matched-task experiments** holding the task specification, acceptance tests, model configuration, and tool permissions constant across arms — see [Study 2 (Controlled Build–Change–Maintain Benchmark)](../case-study-controlled-benchmark/).
 
 ## 5. Reproducibility
 
