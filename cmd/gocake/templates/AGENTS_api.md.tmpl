@@ -163,7 +163,7 @@ func NewRoomsController(rooms *orm.Table[model.Room]) *RoomsController {
 		_, err := currentUser(c)
 		return err
 	}
-	// Set a non-zero column default here too, or the 201 body shows false.
+	// Set a non-zero column default here too, or the 201 shows false.
 	s.BeforeMarshal = func(_ context.Context, _ controller.Controller, action string, data map[string]any) error {
 		if _, sent := data["bookable"]; action == "add" && !sent {
 			data["bookable"] = true
@@ -183,7 +183,6 @@ package model
 
 import (
 	"context"
-	"strings"
 
 	"github.com/gocake-dev/gocake/authentication"
 	"github.com/gocake-dev/gocake/database"
@@ -233,6 +232,7 @@ func NewUsersTable() *UsersTable {
 // Register creates a team and its first user. A client-sent tenant id lets anyone
 // join any team: require an invitation, or if the spec insists, report the risk.
 func (t *UsersTable) Register(ctx context.Context, data map[string]any) (*User, error) {
+	orm.NormalizeEmail(data, "email") // as Login does
 	if errs := t.input.ValidateContext(ctx, data, true, validation.ValidateOptions{}); len(errs) > 0 {
 		return nil, validation.NewFailedError(errs) // 422
 	}
@@ -240,7 +240,7 @@ func (t *UsersTable) Register(ctx context.Context, data map[string]any) (*User, 
 	if err != nil {
 		return nil, err
 	}
-	user := &User{Email: strings.ToLower(data["email"].(string)), PasswordHash: hash} // Login looks up lower case
+	user := &User{Email: data["email"].(string), PasswordHash: hash}
 	err = t.Transactional(ctx, func(ctx context.Context) error {
 		team := &Team{Name: data["team"].(string)}
 		if err := t.teams.SaveOrFail(ctx, team); err != nil {
@@ -311,7 +311,7 @@ func (c *AuthController) Register(ctx context.Context) error {
 	return c.RespondJSON(http.StatusCreated, map[string]any{"user": user})
 }
 
-// Login answers {"user", "access_token", "refresh_token", ...} or 401.
+// Login answers {"user", "access_token", "refresh_token", ...}.
 func (c *AuthController) Login(ctx context.Context) error {
 	in, err := cakehttp.BindJSON[struct{ Email, Password string }](c.Request())
 	if err != nil {
@@ -328,7 +328,7 @@ func (c *AuthController) Login(ctx context.Context) error {
 }
 
 // currentUser returns the signed-in user or a 401 error. It requires the Bearer
-// scheme: JWTFlow alone also accepts ?token=, which leaks into logs.
+// scheme: JWTFlow alone also accepts ?token=, which logs keep.
 func currentUser(c controller.Controller) (*model.User, error) {
 	if r, ok := c.(interface {
 		Request() *cakehttp.ServerRequest
@@ -380,7 +380,7 @@ func NewToolsController(tools *orm.Table[model.Tool]) *ToolsController {
 		}
 		return q.Where(map[string]any{"Tools.team_id": user.TeamID}), nil
 	}
-	// Any member may write; check roles here.
+	// Any member may write. Check roles here.
 	s.Authorize = func(_ context.Context, c controller.Controller, _ string, tool *model.Tool) error {
 		_, err := currentUser(c)
 		return err
@@ -395,7 +395,7 @@ func NewToolsController(tools *orm.Table[model.Tool]) *ToolsController {
 	return &ToolsController{Scaffold: s, tools: tools}
 }
 
-// GiveBack is a custom action: POST /api/v1/tools/{id}/return.
+// GiveBack is a custom action: POST /tools/{id}/return.
 func (c *ToolsController) GiveBack(ctx context.Context, id string) error {
 	tool, err := c.LoadAuthorized(ctx, c, "edit", id)
 	if err != nil {
@@ -424,7 +424,7 @@ import (
 	app "[[.Module]]"
 )
 
-// send requests a path under /api/v1, checks the status and returns the JSON.
+// send requests /api/v1+path, checks the status and returns the JSON.
 func send(t *testing.T, h http.Handler, token, method, path, body string, want int) map[string]any {
 	t.Helper()
 	req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
@@ -442,7 +442,7 @@ func send(t *testing.T, h http.Handler, token, method, path, body string, want i
 	return out
 }
 
-// signUp registers a user with a new team and returns a token.
+// signUp registers a user and returns a token.
 func signUp(t *testing.T, h http.Handler, email string) string {
 	send(t, h, "", "POST", "/auth/register", `{"team":"T","email":"`+email+`","password":"long enough"}`, 201)
 	return send(t, h, "", "POST", "/auth/login", `{"email":"`+email+`","password":"long enough"}`, 200)["access_token"].(string)
@@ -563,9 +563,9 @@ Add the field `auth *authentication.JWTFlow[model.User]` to `Application`, retur
 
 **Custom actions** look like `GiveBack`. Load one row with `LoadAuthorized`, many with `q, err := c.ScopedFind(ctx, c)` and `q.All(ctx)`: both keep the tenant scope, but neither checks `s.Writes`.
 
-**Public writes:** only for a local demo or a spec without authentication, set `s.AllowPublicWrites = true` instead of `Authorize` and report it. Never use it to silence a 403.
+**Public writes:** only for a local demo or a spec that wants anonymous writes, set `s.AllowPublicWrites = true` instead of `Authorize` and report it. Never use it to silence a 403.
 
-**Other topics:** `go run ./cmd/cake capabilities show client` (outbound HTTP), `jobs`, `auth` (roles, refresh), `orm`. API contracts: `inspect --openapi`, `inspect --ts-types`.
+**Other topics:** `go run ./cmd/cake capabilities show client` (HTTP), `jobs`, `auth` (roles, refresh), `orm`. Contracts: `inspect --openapi`, `--ts-types`.
 
 ## The starter resource
 

@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,9 @@ import (
 	app "guideapp"
 	"guideapp/model"
 
+	"github.com/gocake-dev/gocake/event"
 	"github.com/gocake-dev/gocake/orm"
+	"github.com/gocake-dev/gocake/validation"
 )
 
 func errorsOf(t *testing.T, body map[string]any) map[string]any {
@@ -168,6 +171,15 @@ func TestGuideSecurity(t *testing.T) {
 		t.Errorf("the returned tool = %v", tool)
 	}
 
+	// An address is stored as Login looks it up, whatever surrounds it.
+	const cat = `{"team":"T","email":" Cat@Example.com\n","password":"long enough"}`
+	if user := send(t, h, "", "POST", "/auth/register", cat, 201)["user"].(map[string]any); user["email"] != "cat@example.com" {
+		t.Errorf("registered %v", user)
+	}
+	send(t, h, "", "POST", "/auth/login", cat, 200)
+	send(t, h, "", "POST", "/auth/login", strings.Replace(cat, " Cat@Example.com\n", "cat@example.com", 1), 200)
+	send(t, h, "", "POST", "/auth/register", strings.Replace(cat, "\n", "", 1), 422)
+
 	// BindJSON accepts null as an empty value; the actions still refuse it.
 	send(t, h, "", "POST", "/auth/register", `null`, 422)
 	send(t, h, "", "POST", "/auth/login", `null`, 401)
@@ -197,6 +209,32 @@ func TestGuideRegisterRace(t *testing.T) {
 	teams, err := orm.NewTable[model.Team](orm.TableConfig{Alias: "Teams"}).Find().All(context.Background())
 	if err != nil || len(teams) != 1 {
 		t.Errorf("teams = %v, %v", teams, err)
+	}
+}
+
+// TestGuideRegisterConflict takes the email between the uniqueness check and
+// the insert, so that only the unique index can refuse it.
+func TestGuideRegisterConflict(t *testing.T) {
+	app.NewTestHandler(t)
+	ctx := context.Background()
+	users := model.NewUsersTable()
+	rival := orm.NewTable[model.User](orm.TableConfig{Alias: "Users"})
+	taken := false
+	users.OnBeforeSave(func(ctx context.Context, _ *event.Event, user *model.User, _ bool) error {
+		taken = true
+		return rival.SaveOrFail(ctx, &model.User{TeamID: user.TeamID, Email: user.Email, PasswordHash: "x"})
+	})
+	_, err := users.Register(ctx, map[string]any{"team": "T", "email": "ann@example.com", "password": "long enough"})
+	var failed *validation.FailedError
+	if !taken || !errors.As(err, &failed) || len(failed.Errors) != 1 || len(failed.Errors["email"]) != 1 {
+		t.Fatalf("taken %v, err = %v", taken, err)
+	}
+	teams, err := orm.NewTable[model.Team](orm.TableConfig{Alias: "Teams"}).Find().All(ctx)
+	if err != nil || len(teams) != 0 {
+		t.Errorf("teams = %v, %v", teams, err)
+	}
+	if left, err := rival.Find().All(ctx); err != nil || len(left) != 0 {
+		t.Errorf("users = %v, %v", left, err)
 	}
 }
 
