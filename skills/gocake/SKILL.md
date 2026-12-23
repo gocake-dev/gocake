@@ -2,7 +2,7 @@
 name: gocake
 description: Official GoCake web and JSON API framework skill — anti-reinvention rules, topology-first workflow, idiomatic CRUD scaffolding, ORM, auth/OAuth2/tokens, jobs/cron, mailer, realtime SSE/WebSockets, and zero-lock-in deployment.
 metadata:
-  version: "0.5.0"
+  version: "0.5.1"
   framework: "github.com/gocake-dev/gocake"
 ---
 
