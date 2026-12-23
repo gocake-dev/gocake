@@ -4,7 +4,7 @@
 
 ## Topic Slices
 
-The slices are on the documentation site (https://gocake-dev.github.io/gocake/), not in the Go module. Offline, use `go run ./cmd/cake capabilities show <topic>`.
+The slices are on the documentation site (https://gocake-dev.github.io/gocake/), not in the Go module. Offline, `go run ./cmd/cake capabilities show <topic>` covers `scaffold`, `orm`, `auth`, `migrations`, `client`, `jobs` and `errors`; realtime and deployment are on the site only.
 
 Load only the topic slice matching your task instead of `/llms-full.txt`:
 

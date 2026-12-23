@@ -36,11 +36,11 @@
   "example": "input, err := cakehttp.BindJSON[CreateItem](\n\tc.Request(), cakehttp.WithDisallowUnknownFields())\nif err != nil {\n\treturn err\n}\nif input.Name == \"\" {\n\treturn validation.NewFieldError(\n\t\t\"name\", \"required\", \"Name is required.\")\n}\nreturn c.RespondJSON(http.StatusCreated, input)\n\nv := validation.NewValidator().\n\tRequirePresence(\"name\", validation.On(validation.OnCreate)).\n\tAdd(\"name\", \"type\", validation.Rule{\n\t\tMessage: \"must be a string\", Last: true,\n\t\tFunc: func(value any, _ *validation.Context) (bool, string) {\n\t\t\t_, ok := value.(string)\n\t\t\treturn ok, \"\"\n\t\t}}).\n\tNotBlank(\"name\").MaxLength(\"name\", 120)",
   "notes": [
     "Validator methods also: NotEmptyString (accepts blanks), MinLength, InList(field, []any{...}), Range, NonNegativeInteger, Email, Regex, AllowEmptyString (accepts null); options validation.Message, validation.On.",
-    "The ORM casts 12 to \"12\" and \"12\" to 12: refuse a wrong JSON type with a Rule as above. A JSON integer is int64 in the scaffold and float64 after BindJSON[map[string]any].",
+    "The ORM casts 12 to \"12\" and \"12\" to 12: refuse a wrong JSON type with a Rule as above. A JSON integer is int64 in the scaffold (float64 when too large) and float64 after BindJSON[map[string]any].",
     "RespondJSON writes payload with the status (0 is 200; 204 sends no body). RespondJSONError writes {\"error\": message} with a 4xx or 5xx status.",
-    "BindJSON errors carry their status: 400 for a malformed or empty body or an unknown field, 413 for an oversized one. Return them unchanged.",
+    "BindJSON errors carry their status: 400 for a malformed or empty body 413 for an oversized one, and 400 for an unknown field only with WithDisallowUnknownFields. JSON null gives the zero value. Return them unchanged.",
     "Returning a *validation.FailedError answers 422 {\"errors\":{field:{rule:message}}}, the shape of the scaffold's own validation failures.",
-    "Scaffold validation: a failed validator or application rule on add/edit is that same 422; a missing row is 404 {\"error\":...}; a disabled or unauthorized write is 403.",
+    "Scaffold validation: a failed validator or application rule on add/edit is that same 422; a missing row is 404 {\"error\":...}; a disabled write is 403; Authorize's own error decides otherwise (401, 403).",
     "Any other returned error is rendered by the cakeerror middleware (cakeerror.Config{RenderJSON: true} in a headless app) as {\"message\",\"url\",\"code\"} with the error's status, 500 when it has none. Use cakehttp.NewNotFoundError, cakehttp.NewForbiddenError and the like.",
     "An action that answers itself must return nil after RespondJSON."
   ]
