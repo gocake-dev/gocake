@@ -176,7 +176,7 @@ func TestAPIGuideExamplesPass(t *testing.T) {
 	bin := filepath.Join(dir, "guide.test")
 	goIn(t, dir, "test", "-c", "-o", bin, ".")
 	for _, kind := range []string{"mysql", "postgres"} {
-		for _, name := range []string{"TestRooms", "TestToolsBelongToATeam", "TestGuideRules", "TestGuideSecurity", "TestGuideRegisterRace"} {
+		for _, name := range []string{"TestRooms", "TestToolsBelongToATeam", "TestGuideRules", "TestGuideSecurity", "TestGuideRegisterRace", "TestGuideRegisterConflict"} {
 			t.Run(kind+"/"+name, func(t *testing.T) {
 				t.Parallel()
 				cmd := exec.Command(bin, "-test.v", "-test.run", "^"+name+"$")
@@ -250,7 +250,7 @@ func TestAPIGuideSizeAndContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// As generated for a module path of common length.
-	guide := strings.NewReplacer("[[.AppName]]", "rooms", "[[.Module]]", "github.com/acme/rooms").Replace(string(raw))
+	guide := strings.NewReplacer("[[.AppName]]", "reservations-api", "[[.Module]]", "github.com/acme/reservations-api").Replace(string(raw))
 	if len(guide) > maxAPIGuideBytes {
 		t.Errorf("the API guide is %d bytes, over %d", len(guide), maxAPIGuideBytes)
 	}
@@ -262,7 +262,7 @@ func TestAPIGuideSizeAndContent(t *testing.T) {
 		"s.Writes", "s.Authorize", "read-only", "ScopeQuery", "LoadAuthorized", "orm.WriteZero", "IsUnique",
 		"validation.Rule", "paging.Settings",
 		// The warnings beside what weakens the secure defaults.
-		"only for a local demo or a spec without authentication", "Never use it to silence a 403", "require an invitation", "Import `authentication`",
+		"only for a local demo or a spec that wants anonymous writes", "Never use it to silence a 403", "require an invitation", "Import `authentication`",
 		"orm.TimestampBehavior", "NewJWTFlow",
 	} {
 		if !strings.Contains(guide, want) {
