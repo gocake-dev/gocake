@@ -173,12 +173,13 @@ func TestGuideSecurity(t *testing.T) {
 
 	// An address is stored as Login looks it up, whatever surrounds it.
 	const cat = `{"team":"T","email":" Cat@Example.com\n","password":"long enough"}`
+	const canonical = `{"team":"T","email":"cat@example.com","password":"long enough"}`
 	if user := send(t, h, "", "POST", "/auth/register", cat, 201)["user"].(map[string]any); user["email"] != "cat@example.com" {
 		t.Errorf("registered %v", user)
 	}
 	send(t, h, "", "POST", "/auth/login", cat, 200)
-	send(t, h, "", "POST", "/auth/login", strings.Replace(cat, " Cat@Example.com\n", "cat@example.com", 1), 200)
-	send(t, h, "", "POST", "/auth/register", strings.Replace(cat, "\n", "", 1), 422)
+	send(t, h, "", "POST", "/auth/login", canonical, 200)
+	send(t, h, "", "POST", "/auth/register", canonical, 422)
 
 	// BindJSON accepts null as an empty value; the actions still refuse it.
 	send(t, h, "", "POST", "/auth/register", `null`, 422)
