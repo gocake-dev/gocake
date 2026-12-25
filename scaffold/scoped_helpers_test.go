@@ -2,6 +2,7 @@ package scaffold_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/gocake-dev/gocake/datasource"
 	"github.com/gocake-dev/gocake/internal/testdb"
 	"github.com/gocake-dev/gocake/orm"
+	"github.com/gocake-dev/gocake/routing"
 	"github.com/gocake-dev/gocake/scaffold"
 )
 
@@ -153,4 +155,205 @@ func TestScopedFindAndLoadAuthorized(t *testing.T) {
 			t.Fatalf("err = %v, want RecordNotFoundError", err)
 		}
 	}
+}
+
+func TestLoadAuthorizedFailClosedOnWritePolicyAndMissingAuthorization(t *testing.T) {
+	testdb.Run(t, func(t *testing.T, kind, dsn string) {
+		ctx := context.Background()
+		connName := "scaffold_load_auth_failclosed_" + kind + "_" + strings.ReplaceAll(t.Name(), "/", "_")
+		cfg, err := datasource.ParseDSN(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		datasource.Drop(connName)
+		if err := datasource.SetConfig(connName, cfg); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { datasource.Drop(connName) })
+
+		tbl := orm.NewTable[scopedItem](orm.TableConfig{
+			Alias:      "ScopedItems",
+			Table:      "scoped_items",
+			Connection: connName,
+		})
+		conn, err := tbl.Connection()
+		if err != nil {
+			t.Fatal(err)
+		}
+		pk := map[string]string{
+			"sqlite":   "INTEGER PRIMARY KEY AUTOINCREMENT",
+			"mysql":    "INTEGER AUTO_INCREMENT PRIMARY KEY",
+			"postgres": "SERIAL PRIMARY KEY",
+		}[kind]
+		if _, err := conn.Execute(ctx, "CREATE TABLE scoped_items (id "+pk+", owner_id INTEGER NOT NULL, name VARCHAR(80) NOT NULL)"); err != nil {
+			t.Fatal(err)
+		}
+		item := &scopedItem{OwnerID: 1, Name: "Oak"}
+		if err := tbl.SaveOrFail(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+
+		// 1. Default read-only scaffold without Authorize: read actions work,
+		// canonical writes and custom mutations fail closed with 403 BEFORE lookup.
+		lookups := 0
+		ro := scaffold.NewAPI(tbl)
+		ro.ScopeQuery = func(_ context.Context, _ controller.Controller, q *orm.Query[scopedItem]) (*orm.Query[scopedItem], error) {
+			lookups++
+			return q, nil
+		}
+		ctrl := &scopedItemsController{Scaffold: ro}
+		ctrl.SetRequest(cakehttp.NewServerRequest(httptest.NewRequest(http.MethodPost, "/items/1/give-back", nil)))
+
+		for _, action := range []string{"add", "edit", "delete", "giveBack", "archive", "close"} {
+			_, err := ctrl.LoadAuthorized(ctx, ctrl, action, item.ID)
+			var httpErr *cakehttp.HTTPError
+			if !errors.As(err, &httpErr) || httpErr.StatusCode() != http.StatusForbidden {
+				t.Fatalf("LoadAuthorized(%q) on read-only unauthorized scaffold = %v, want 403", action, err)
+			}
+			if !strings.HasPrefix(httpErr.Error(), "The "+action+" action is not available:") {
+				t.Fatalf("LoadAuthorized(%q) message = %q", action, httpErr.Error())
+			}
+		}
+		if lookups != 0 {
+			t.Fatalf("expected 0 DB lookups when rejected by static policy, got %d", lookups)
+		}
+
+		// Read actions ("view", "index") still pass on a read-only scaffold without Authorize.
+		for _, readAction := range []string{"view", "index"} {
+			got, err := ctrl.LoadAuthorized(ctx, ctrl, readAction, item.ID)
+			if err != nil || got.ID != item.ID {
+				t.Fatalf("LoadAuthorized(%q) = (%+v, %v), want item", readAction, got, err)
+			}
+		}
+
+		// 2. Scaffold with Authorize set, but s.Writes == 0 (read-only):
+		// canonical write actions ("add", "edit", "delete") still fail closed
+		// before lookup, while custom actions with Authorize run Authorize.
+		lookups = 0
+		ro.Authorize = func(_ context.Context, _ controller.Controller, action string, e *scopedItem) error {
+			if action == "archive" && e.OwnerID == 1 {
+				return nil
+			}
+			return cakehttp.NewForbiddenError("denied by Authorize")
+		}
+		for _, writeAct := range []string{"add", "edit", "delete", "Add", "Edit", "DELETE", " edit "} {
+			_, err := ctrl.LoadAuthorized(ctx, ctrl, writeAct, item.ID)
+			var httpErr *cakehttp.HTTPError
+			if !errors.As(err, &httpErr) || httpErr.StatusCode() != http.StatusForbidden {
+				t.Fatalf("LoadAuthorized(%q) with Writes=0 = %v, want 403", writeAct, err)
+			}
+		}
+		if lookups != 0 {
+			t.Fatalf("expected 0 DB lookups for disabled Writes=0 actions, got %d", lookups)
+		}
+		if got, err := ctrl.LoadAuthorized(ctx, ctrl, "archive", item.ID); err != nil || got.ID != item.ID {
+			t.Fatalf("LoadAuthorized(archive) with Authorize = (%+v, %v), want item", got, err)
+		}
+		if _, err := ctrl.LoadAuthorized(ctx, ctrl, "close", item.ID); err == nil {
+			t.Fatal("LoadAuthorized(close) expected Authorize denial")
+		}
+
+		// 3. Enabling Writes + FormFields allows LoadAuthorized("edit") when Authorize permits.
+		ro.Writes = scaffold.AllowEdit
+		ro.FormFields = []string{"name"}
+		ro.Authorize = func(context.Context, controller.Controller, string, *scopedItem) error { return nil }
+		if got, err := ctrl.LoadAuthorized(ctx, ctrl, "edit", item.ID); err != nil || got.ID != item.ID {
+			t.Fatalf("LoadAuthorized(edit) when enabled = (%+v, %v), want item", got, err)
+		}
+		if _, err := ctrl.LoadAuthorized(ctx, ctrl, "delete", item.ID); err == nil {
+			t.Fatal("LoadAuthorized(delete) when only AllowEdit is set must fail with 403")
+		}
+	})
+}
+
+func TestFilterSearchCaseInsensitive3DB(t *testing.T) {
+	testdb.Run(t, func(t *testing.T, kind, dsn string) {
+		ctx := context.Background()
+		connName := "scaffold_filter_search_ci_" + kind + "_" + strings.ReplaceAll(t.Name(), "/", "_")
+		cfg, err := datasource.ParseDSN(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		datasource.Drop(connName)
+		if err := datasource.SetConfig(connName, cfg); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { datasource.Drop(connName) })
+
+		tbl := orm.NewTable[scopedItem](orm.TableConfig{
+			Alias:      "ScopedItems",
+			Table:      "scoped_items",
+			Connection: connName,
+		})
+		conn, err := tbl.Connection()
+		if err != nil {
+			t.Fatal(err)
+		}
+		pk := map[string]string{
+			"sqlite":   "INTEGER PRIMARY KEY AUTOINCREMENT",
+			"mysql":    "INTEGER AUTO_INCREMENT PRIMARY KEY",
+			"postgres": "SERIAL PRIMARY KEY",
+		}[kind]
+		if _, err := conn.Execute(ctx, "CREATE TABLE scoped_items (id "+pk+", owner_id INTEGER NOT NULL, name VARCHAR(80) NOT NULL)"); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"Oak Boardroom", "elm STUDIO", "Birch Pod", "École Centrale"} {
+			if err := tbl.SaveOrFail(ctx, &scopedItem{OwnerID: 1, Name: name}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		s := scaffold.NewAPI(tbl)
+		s.Filters = []scaffold.Filter{{Field: "name", Param: "q", Mode: scaffold.FilterSearch}}
+
+		routes := routing.NewRouteCollection()
+		routing.NewRouteBuilder(routes, "/", nil).Resources("ScopedItems", routing.ResourceOptions{ID: routing.IDPattern}, nil)
+		factory := controller.NewFactory().Register("ScopedItems", func() controller.Controller {
+			return &scopedItemsController{Scaffold: s}
+		})
+		mw := routing.NewRoutingMiddleware(routes)
+
+		search := func(q string) []map[string]any {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodGet, "/scoped-items", nil)
+			if q != "" {
+				vals := req.URL.Query()
+				vals.Set("q", q)
+				req.URL.RawQuery = vals.Encode()
+			}
+			resp, err := mw.Process(cakehttp.NewServerRequest(req), factory)
+			if err != nil || resp.StatusCode() != http.StatusOK {
+				t.Fatalf("GET ?q=%q = (%v, %v)", q, resp, err)
+			}
+			var payload struct {
+				Items []map[string]any `json:"scopedItems"`
+			}
+			if err := json.Unmarshal(resp.Body(), &payload); err != nil {
+				t.Fatalf("unmarshal %s: %v", string(resp.Body()), err)
+			}
+			return payload.Items
+		}
+
+		for query, wantName := range map[string]string{
+			"oak":       "Oak Boardroom",
+			"OAK":       "Oak Boardroom",
+			"Board":     "Oak Boardroom",
+			"boardroom": "Oak Boardroom",
+			"ELM":       "elm STUDIO",
+			"studio":    "elm STUDIO",
+			"StUdIo":    "elm STUDIO",
+			"pOd":       "Birch Pod",
+			"École":     "École Centrale",
+			"CENTRALE":  "École Centrale",
+			"centrale":  "École Centrale",
+		} {
+			got := search(query)
+			if len(got) != 1 || got[0]["name"] != wantName {
+				t.Errorf("[%s] ?q=%q returned %v, want [%q]", kind, query, got, wantName)
+			}
+		}
+		if got := search("' OR 1=1 --"); len(got) != 0 {
+			t.Errorf("[%s] SQL metacharacters matched rows: %v", kind, got)
+		}
+	})
 }

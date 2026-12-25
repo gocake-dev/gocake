@@ -27,6 +27,31 @@ func CheckProductionConfig(
 	return report, report.OK(true)
 }
 
+// CheckProductionWithCustomProbes appends application-specific preflight checks
+// (each executed with a timeout-bounded context) to the standard CheckReport.
+func CheckProductionWithCustomProbes(
+	ctx context.Context,
+	opts deploy.CheckOptions,
+	pingRedis func(context.Context) error,
+) deploy.CheckReport {
+	opts.CustomChecks = append(opts.CustomChecks, func(probeCtx context.Context) deploy.CheckItem {
+		if err := pingRedis(probeCtx); err != nil {
+			return deploy.CheckItem{
+				Name:        "redis",
+				Status:      deploy.StatusFail,
+				Message:     err.Error(),
+				Remediation: "Verify REDIS_URL connectivity and firewall rules.",
+			}
+		}
+		return deploy.CheckItem{
+			Name:    "redis",
+			Status:  deploy.StatusPass,
+			Message: "Redis connection succeeded",
+		}
+	})
+	return deploy.Check(ctx, opts)
+}
+
 // GenerateDeploymentFiles writes editable deployment configuration files for
 // target into dir.
 func GenerateDeploymentFiles(dir, app string, target deploy.Target, withWorker bool) (deploy.InitResult, error) {

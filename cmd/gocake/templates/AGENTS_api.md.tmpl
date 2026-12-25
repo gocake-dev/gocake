@@ -185,7 +185,6 @@ import (
 	"context"
 
 	"github.com/gocake-dev/gocake/authentication"
-	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/event"
 	"github.com/gocake-dev/gocake/orm"
 	"github.com/gocake-dev/gocake/validation"
@@ -253,9 +252,6 @@ func (t *UsersTable) Register(ctx context.Context, data map[string]any) (*User, 
 		}
 		return err
 	})
-	if database.IsUniqueViolation(err) { // lost a race with the same email
-		err = validation.NewFieldError("email", "_isUnique", "is already registered")
-	}
 	return user, err
 }
 
@@ -284,7 +280,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/gocake-dev/gocake/authentication"
 	"github.com/gocake-dev/gocake/cakehttp"
@@ -327,15 +322,13 @@ func (c *AuthController) Login(ctx context.Context) error {
 	return c.RespondJSON(http.StatusOK, pair)
 }
 
-// currentUser returns the signed-in user or a 401 error. It requires the Bearer
-// scheme: JWTFlow alone also accepts ?token=, which logs keep.
+// currentUser returns the signed-in user or a 401 error. JWTFlow accepts
+// Authorization: Bearer <token> only (no ?token= unless AllowQueryToken is set).
 func currentUser(c controller.Controller) (*model.User, error) {
 	if r, ok := c.(interface {
 		Request() *cakehttp.ServerRequest
 	}); ok {
-		scheme, _, _ := strings.Cut(r.Request().HeaderLine("Authorization"), " ")
-		user, ok := authentication.IdentityEntity[model.User](r.Request())
-		if ok && strings.EqualFold(scheme, "Bearer") {
+		if user, ok := authentication.IdentityEntity[model.User](r.Request()); ok {
 			return user, nil
 		}
 	}
@@ -545,7 +538,7 @@ Add the field `auth *authentication.JWTFlow[model.User]` to `Application`, retur
 
 **Paging.** Lists are `{"rooms": [...], "paging": {...}}`, `[]` when empty. `?page=`, `?limit=` (default 20, clamped to 1..100; `Settings.Limit`, `MaxLimit`), `?sort=` and `?direction=` need no code. A page past the last is 404.
 
-**Filters.** Only declared `Filters` apply. A value that does not parse (`?bookable=x`) is ignored. `FilterSearch` is `LIKE`: case-sensitive on PostgreSQL.
+**Filters.** Only declared `Filters` apply. A value that does not parse (`?bookable=x`) is ignored. `FilterSearch` is case-insensitive substring matching across SQLite, PostgreSQL and MySQL.
 
 **Validation.** Also: `InList("state", []any{"open", "closed"})`, `MinLength`, `NonNegativeInteger`, `Regex`. `NotEmptyString` accepts `"  "`; `NotBlank` does not. `null` is 422 unless `AllowEmptyString("field")`. Database checks go in `OnBuildRules`.
 
@@ -561,7 +554,7 @@ Add the field `auth *authentication.JWTFlow[model.User]` to `Application`, retur
 
 **Partial updates and zeros.** PUT and PATCH change only the properties sent and store `false`, `0` and `""` as sent. Saving a loaded entity writes the fields you changed. A new struct literal skips zero fields (the column default wins); force them with `SaveOrFail(ctx, e, orm.WriteZero("on_loan"))`.
 
-**Custom actions** look like `GiveBack`. Load one row with `LoadAuthorized`, many with `q, err := c.ScopedFind(ctx, c)` and `q.All(ctx)`: both keep the tenant scope, but neither checks `s.Writes`.
+**Custom actions** look like `GiveBack`. Load one row with `LoadAuthorized` (checks write policy for mutations), many with `q, err := c.ScopedFind(ctx, c)` (does not check `s.Writes`) and `q.All(ctx)`: both keep the tenant scope.
 
 **Public writes:** only for a local demo or a spec that wants anonymous writes, set `s.AllowPublicWrites = true` instead of `Authorize` and report it. Never use it to silence a 403.
 

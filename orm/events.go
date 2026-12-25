@@ -515,32 +515,37 @@ func (t *Table[E]) dispatch(ctx context.Context, name string, data map[string]an
 // rules a copy (with "_sourceTable" when a hasMany is saving the entity,
 // as its save options carry it).
 func (t *Table[E]) checkRules(ctx context.Context, e *E, mode string, options Options) (bool, error) {
+	ok, _, err := t.checkRulesState(ctx, e, mode, options)
+	return ok, err
+}
+
+func (t *Table[E]) checkRulesState(ctx context.Context, e *E, mode string, options Options) (ok, overridden bool, err error) {
 	if err := t.buildRules(ctx); err != nil {
-		return false, err
+		return false, false, err
 	}
 	ev, err := t.dispatch(ctx, EventBeforeRules, map[string]any{"entity": e, "operation": mode, "options": options})
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if ev.IsStopped() {
 		r, _ := ev.Result().(bool)
-		return r, nil
+		return r, true, nil
 	}
 	result := true
 	if rules := t.rulesChecker(); rules != nil {
 		if result, err = rules.Check(ctx, e, mode, options); err != nil {
-			return false, err
+			return false, false, err
 		}
 	}
 	ev, err = t.dispatch(ctx, EventAfterRules, map[string]any{"entity": e, "operation": mode, "options": options, "result": result})
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if ev.IsStopped() {
 		r, _ := ev.Result().(bool)
-		return r, nil
+		return r, true, nil
 	}
-	return result, nil
+	return result, false, nil
 }
 
 // beforeSaveResult reads a stopped Model.beforeSave: true when the

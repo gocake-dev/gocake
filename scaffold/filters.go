@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gocake-dev/gocake/controller"
+	"github.com/gocake-dev/gocake/database"
 	"github.com/gocake-dev/gocake/database/schema"
 	"github.com/gocake-dev/gocake/orm"
 	"github.com/gocake-dev/gocake/utility"
@@ -16,7 +17,8 @@ import (
 const (
 	// FilterExact matches column = value (default when Filter.Mode is empty).
 	FilterExact = "exact"
-	// FilterSearch matches column LIKE '%value%'.
+	// FilterSearch matches substrings case-insensitively across SQLite,
+	// PostgreSQL, and MySQL via LOWER(column) LIKE LOWER('%value%').
 	FilterSearch = "search"
 )
 
@@ -94,7 +96,19 @@ func (s *Scaffold[E]) applyFilters(ctx context.Context, r *request, q *orm.Query
 				case FilterSearch:
 					hasActive = true
 					appliedVal = raw
-					q = q.Where(map[string]any{s.table.AliasField(f.Field) + " LIKE": "%" + raw + "%"})
+					lowerCol := database.NewFunctionExpression(
+						"LOWER",
+						[]any{database.NewIdentifierExpression(s.table.AliasField(f.Field))},
+						nil,
+						"string",
+					)
+					lowerPattern := database.NewFunctionExpression(
+						"LOWER",
+						[]any{"%" + raw + "%"},
+						[]string{"string"},
+						"string",
+					)
+					q = q.Where(database.NewComparisonExpression(lowerCol, lowerPattern, "string", "LIKE"))
 				default:
 					val, valid := convertFilterValue(col, raw)
 					if valid {

@@ -60,7 +60,7 @@ func TestGuideRules(t *testing.T) {
 	}
 
 	// Filters.
-	for query, want := range map[string]int{"?bookable=x": 3, "?bookable=false": 0, "?q=As": 1, "?q=zz": 0, "?capacity=1": 3} {
+	for query, want := range map[string]int{"?bookable=x": 3, "?bookable=false": 0, "?q=As": 1, "?q=as": 1, "?q=ASH": 1, "?q=zz": 0, "?capacity=1": 3} {
 		if got := list(query, 200); got == nil || len(got) != want {
 			t.Errorf("%s = %v, want %d rooms", query, got, want)
 		}

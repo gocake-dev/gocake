@@ -2,7 +2,7 @@
 name: gocake
 description: Official GoCake web and JSON API framework skill — anti-reinvention rules, topology-first workflow, idiomatic CRUD scaffolding, ORM, auth/OAuth2/tokens, jobs/cron, mailer, realtime SSE/WebSockets, and zero-lock-in deployment.
 metadata:
-  version: "0.5.1"
+  version: "0.6.0"
   framework: "github.com/gocake-dev/gocake"
 ---
 
@@ -58,7 +58,7 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
 | Hashed tokens & recovery flows | `NewTokenStore`, `CreateAuthTokens`, `RegisterTokenCleanupJob`, `NewFlowService` | `llms-auth.txt` |
 | RBAC / resource policies | `authorization.BindScaffold`, `RequireAction`, `RolePermissionPolicy`, `Policy`, `DefaultUnauthorizedHandler` | `llms-auth.txt` |
 | Outbound HTTP & SSRF egress guard | `client.New(...)`, `client.EgressPolicy` (`AllowedSchemes`, `ValidateURL`), `client.NewSafeHTTPClient` | `llms-scaffold.txt` |
-| Modular vertical slice plugin | `*core.BasePlugin` + `Bootstrap`/`Services`/`Routes`/`Middleware`/`Console`/`Events` | `llms-deploy.txt` |
+| Modular vertical slice plugin | `*core.BasePlugin` + `Bootstrap`/`Services`/`Routes`/`Middleware`/`Console`/`Events`/`Jobs`/`Realtime` | `llms-deploy.txt` |
 | Background jobs, cron & server runner | `jobs.NewRegistry`, `jobs.Register`, `NewQueue`, `NewWorker`, `NewScheduler`, `RunEmbedded`, `command.BackgroundRunner` | `llms-jobs.txt` |
 | Email + async delivery | `mailer.NewResendTransport`/`SendGrid`/`Postmark`/`Memory`, `RegisterJob`, `DeliverLaterTx` | `llms-jobs.txt` |
 | Live SSE & WebSockets | `realtime.NewHub`, `NewMemoryBroker`/`NewPostgresBroker`/`NewDBPollBroker`, `ServeSSE`, `ServeWebSocket` | `llms-realtime.txt` |
@@ -66,7 +66,7 @@ GoCake (`github.com/gocake-dev/gocake`) is a batteries-included, convention-over
 
 ### 1. Declarative Multi-Tenant CRUD (`scaffold`)
 
-**v0.5.0 scaffolds fail closed.** A new scaffold is read-only: add, edit and delete answer `403` until `s.Writes` names them, a field allowlist (`s.FormFields`, or `s.AddFields` / `s.EditFields`) says what a request may set, and `s.Authorize` (or the explicit, demo-only `s.AllowPublicWrites`) says who may write. Associations are opt-in too: reads load only `s.ReadAssociations`, a writable foreign key or belongsToMany property needs `s.AssociationOptions` (no fallback to the whole target table), and member lookups never fall back to an unscoped query (`s.ScopeMember`, `s.ScopeQuery`). `s.StrictJSON` refuses unknown or unwritable JSON properties with `422`, and `s.DeleteNoContent` answers deletes with `204`. `authorization.BindScaffold(s, policy, "items", "owner_id")` wires the scopes, `Authorize` and owner stamping but does not enable writes. Check the result with `cake inspect --resource <Name>`.
+**v0.6.0 scaffolds fail closed.** A new scaffold is read-only: add, edit and delete answer `403` until `s.Writes` names them, a field allowlist (`s.FormFields`, or `s.AddFields` / `s.EditFields`) says what a request may set, and `s.Authorize` (or the explicit, demo-only `s.AllowPublicWrites`) says who may write; `LoadAuthorized` enforces the same write policy and requires `Authorize` (or `AllowPublicWrites`) on custom member mutations. Associations are opt-in too: reads load only `s.ReadAssociations`, a writable foreign key or belongsToMany property needs `s.AssociationOptions` (no fallback to the whole target table), and member lookups never fall back to an unscoped query (`s.ScopeMember`, `s.ScopeQuery`). `s.StrictJSON` refuses unknown or unwritable JSON properties with `422`, and `s.DeleteNoContent` answers deletes with `204`. `authorization.BindScaffold(s, policy, "items", "owner_id")` wires the scopes, `Authorize` and owner stamping but does not enable writes. Check the result with `cake inspect --resource <Name>`.
 
 ```go
 s := scaffold.NewAPI(tables.Tickets.Table) // or scaffold.New(...) for HTML + Accept/ext JSON
@@ -126,7 +126,7 @@ authzMw := authorization.NewAuthorizationMiddleware(svcProvider, authorization.M
 ### 4. Modular Vertical Slices (`core.Plugin`)
 
 Embed `*core.BasePlugin` via `core.NewBasePlugin(core.PluginOptions{Name: "Billing", Hooks: ...})` and implement only the hook interfaces you need:
-- `core.BootstrapPlugin` (`Bootstrap`), `core.ServicesPlugin` (`Services`), `routing.RoutesPlugin` (`Routes`), `cakehttp.MiddlewarePlugin` (`Middleware`), `console.ConsolePlugin` (`Console`), `event.EventsPlugin` (`Events`), plus `core.HookJobs` and `core.HookRealtime` toggles in `core.Hooks()`.
+- `core.BootstrapPlugin` (`Bootstrap`), `core.ServicesPlugin` (`Services`), `routing.RoutesPlugin` (`Routes`), `cakehttp.MiddlewarePlugin` (`Middleware`), `console.ConsolePlugin` (`Console`), `event.EventsPlugin` (`Events`), `jobs.JobsPlugin` (`Jobs`), and `realtime.RealtimePlugin` (`Realtime`).
 
 ### 5. Pure-Go Background Jobs, Cron & Mailer (`jobs`, `mailer`)
 

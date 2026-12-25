@@ -1,8 +1,12 @@
 package authentication
 
 import (
+	"context"
+	"errors"
+	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/gocake-dev/gocake/cakehttp"
@@ -149,15 +153,29 @@ type BearerAuthConfig struct {
 	TokenField string
 	// Header is the HTTP header carrying the token; "Authorization" when empty.
 	Header string
-	// TokenPrefix is the prefix stripped from the header value; "Bearer" when
-	// empty.
+	// TokenPrefix is the prefix stripped from the header value; defaults to
+	// "Bearer" when empty and Header is empty or "Authorization" (left empty
+	// for custom headers such as "X-API-Key").
 	TokenPrefix string
+	// AllowUnprefixed disables the automatic RequirePrefix enforcement when
+	// the effective TokenPrefix is "Bearer".
+	AllowUnprefixed bool
 	// QueryParam optionally also accepts the token from a query parameter.
 	QueryParam string
 	// HashAlgorithm optionally hashes incoming tokens before lookup (e.g. "sha256").
 	HashAlgorithm string
 	// Finder optionally applies a named ORM finder on the OrmResolver.
 	Finder string
+	// UseTokenStore verifies incoming Bearer tokens against TokenStore
+	// (gocake_auth_tokens) instead of a column on usersTable, supporting
+	// multiple revocable hashed API tokens per user.
+	UseTokenStore bool
+	// TokenPurpose is the TokenStore purpose verified when UseTokenStore is
+	// true; defaults to TokenPurposeAPIToken.
+	TokenPurpose string
+	// IDField is the user primary key column matched against AuthToken.UserID
+	// when UseTokenStore is true; defaults to usersTable's primary key ("id").
+	IDField string
 }
 
 // NewBearerProvider returns a stateless ServiceProvider authenticating requests
@@ -175,33 +193,96 @@ func NewBearerProvider[E any](usersTable *orm.Table[E], cfg BearerAuthConfig) Se
 			tokenField = "token"
 		}
 	}
+	idField := cfg.IDField
+	if idField == "" {
+		if pk := usersTable.PrimaryKey(); len(pk) > 0 && pk[0] != "" {
+			idField = pk[0]
+		} else {
+			idField = "id"
+		}
+	}
+	var idKind reflect.Kind
+	if ft, ok := orm.ColumnType(new(E), idField); ok {
+		idKind = ft.Kind()
+	}
+	purpose := cfg.TokenPurpose
+	if purpose == "" {
+		purpose = TokenPurposeAPIToken
+	}
 	header := cfg.Header
 	if header == "" {
 		header = "Authorization"
 	}
 	prefix := cfg.TokenPrefix
-	if prefix == "" {
+	if prefix == "" && strings.EqualFold(header, "Authorization") {
 		prefix = "Bearer"
 	}
+	requirePrefix := !cfg.AllowUnprefixed && strings.EqualFold(strings.TrimSpace(prefix), "Bearer")
 	resolver := NewOrmResolver(usersTable)
 	if cfg.Finder != "" {
 		resolver = resolver.WithFinder(cfg.Finder)
 	}
 
 	return func(_ *cakehttp.ServerRequest) *Service {
-		tokenIdentifier := NewTokenIdentifier(TokenIdentifierConfig{
-			TokenField:    tokenField,
-			DataField:     CredentialToken,
-			Resolver:      resolver,
-			HashAlgorithm: cfg.HashAlgorithm,
-		})
+		var tokenIdentifier Identifier
+		if cfg.UseTokenStore {
+			tokenIdentifier = NewCallbackIdentifier(func(ctx context.Context, creds map[string]string) (any, error) {
+				raw := creds[CredentialToken]
+				if raw == "" {
+					return nil, nil
+				}
+				conn, err := usersTable.Connection()
+				if err != nil {
+					return nil, err
+				}
+				tok, err := NewTokenStore(conn).Verify(ctx, purpose, raw)
+				if err != nil {
+					if errors.Is(err, ErrInvalidOrExpiredToken) {
+						return nil, nil
+					}
+					return nil, err
+				}
+				lookupID, ok := coerceTokenUserID(idKind, tok.UserID)
+				if !ok {
+					return nil, nil
+				}
+				return resolver.Find(ctx, map[string]any{idField: lookupID}, ResolverAnd)
+			})
+		} else {
+			tokenIdentifier = NewTokenIdentifier(TokenIdentifierConfig{
+				TokenField:    tokenField,
+				DataField:     CredentialToken,
+				Resolver:      resolver,
+				HashAlgorithm: cfg.HashAlgorithm,
+			})
+		}
 		svc := NewService(ServiceConfig{})
 		svc.AddAuthenticator(NewTokenAuthenticator(tokenIdentifier, TokenAuthenticatorConfig{
-			Header:      header,
-			QueryParam:  cfg.QueryParam,
-			TokenPrefix: prefix,
+			Header:        header,
+			QueryParam:    cfg.QueryParam,
+			TokenPrefix:   prefix,
+			RequirePrefix: requirePrefix,
 		}))
 		return svc
+	}
+}
+
+func coerceTokenUserID(idKind reflect.Kind, rawID string) (any, bool) {
+	switch idKind {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n, err := strconv.ParseInt(rawID, 10, 64)
+		if err != nil {
+			return nil, false
+		}
+		return n, true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		n, err := strconv.ParseUint(rawID, 10, 64)
+		if err != nil {
+			return nil, false
+		}
+		return n, true
+	default:
+		return rawID, rawID != ""
 	}
 }
 

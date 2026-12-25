@@ -557,6 +557,35 @@ func TestJwtAuthenticator(t *testing.T) {
 	if err != nil || res.Status() != authentication.StatusFailureCredentialsInvalid || res.Data() != nil || len(res.Errors()) == 0 {
 		t.Errorf("invalid token = %v %v errs=%v", res, err, res.Errors())
 	}
+
+	// DisableQueryParam + RequirePrefix lockdown
+	authLocked, err := authentication.NewJwtAuthenticator(nil, authentication.JwtAuthenticatorConfig{
+		SecretKey:         "secretKey",
+		SubjectKey:        "subjectId",
+		DisableQueryParam: true,
+		RequirePrefix:     true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := authLocked.Authenticate(request("GET", "/?token="+token, nil)); err != nil || res.IsValid() {
+		t.Errorf("DisableQueryParam accepted ?token=: %v %v", res, err)
+	}
+	rBare := httptest.NewRequest("GET", "/", nil)
+	rBare.Header.Set("Authorization", token)
+	if res, err := authLocked.Authenticate(cakehttp.NewServerRequest(rBare)); err != nil || res.IsValid() {
+		t.Errorf("RequirePrefix accepted bare JWT: %v %v", res, err)
+	}
+	rConcat := httptest.NewRequest("GET", "/", nil)
+	rConcat.Header.Set("Authorization", "Bearer"+token)
+	if res, err := authLocked.Authenticate(cakehttp.NewServerRequest(rConcat)); err != nil || res.IsValid() {
+		t.Errorf("RequirePrefix accepted concatenated BearerXYZ: %v %v", res, err)
+	}
+	rValid := httptest.NewRequest("GET", "/", nil)
+	rValid.Header.Set("Authorization", "Bearer "+token)
+	if res, err := authLocked.Authenticate(cakehttp.NewServerRequest(rValid)); err != nil || !res.IsValid() {
+		t.Errorf("RequirePrefix rejected valid Bearer JWT: %v %v", res, err)
+	}
 }
 
 // Ports: Authentication/Authenticator/JwtAuthenticatorTest::testGetPayloadHS256, Authentication/Authenticator/JwtAuthenticatorTest::testGetPayloadRS256

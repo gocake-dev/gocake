@@ -105,6 +105,9 @@ type CheckOptions struct {
 	TransportFactory *mailer.TransportFactoryStore
 	// Timeout bounds database and migration checks; defaults to DefaultCheckTimeout.
 	Timeout time.Duration
+	// CustomChecks optionally appends application- or plugin-defined preflight
+	// checks, each executed with a timeout-bounded context.
+	CustomChecks []func(ctx context.Context) CheckItem
 }
 
 // Check verifies production invariants and returns a structured CheckReport.
@@ -119,7 +122,7 @@ func Check(ctx context.Context, opts CheckOptions) CheckReport {
 	}
 
 	report := CheckReport{
-		Items: make([]CheckItem, 0, 7),
+		Items: make([]CheckItem, 0, 7+len(opts.CustomChecks)),
 	}
 
 	report.Items = append(report.Items,
@@ -136,7 +139,46 @@ func Check(ctx context.Context, opts CheckOptions) CheckReport {
 		checkMailerTransport(lookup, opts),
 	)
 
+	for i, fn := range opts.CustomChecks {
+		if fn == nil {
+			continue
+		}
+		report.Items = append(report.Items, runCustomCheck(ctx, i, timeout, fn))
+	}
+
 	return report
+}
+
+func runCustomCheck(ctx context.Context, index int, timeout time.Duration, fn func(context.Context) CheckItem) (item CheckItem) {
+	defaultName := fmt.Sprintf("custom_check_%d", index+1)
+	checkCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	defer func() {
+		if r := recover(); r != nil {
+			item = CheckItem{
+				Name:    defaultName,
+				Status:  StatusFail,
+				Message: fmt.Sprintf("custom check panicked: %v", r),
+			}
+		}
+	}()
+	item = fn(checkCtx)
+	if strings.TrimSpace(item.Name) == "" {
+		item.Name = defaultName
+	}
+	switch item.Status {
+	case StatusPass, StatusWarn, StatusFail, StatusSkip:
+	default:
+		msg := strings.TrimSpace(item.Message)
+		if msg == "" {
+			msg = fmt.Sprintf("custom check returned unknown status %q", item.Status)
+		} else {
+			msg = fmt.Sprintf("%s (invalid check status %q)", msg, item.Status)
+		}
+		item.Status = StatusFail
+		item.Message = msg
+	}
+	return item
 }
 
 func checkDebug(lookup func(string) (string, bool)) CheckItem {

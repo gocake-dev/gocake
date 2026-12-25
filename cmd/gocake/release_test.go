@@ -143,8 +143,8 @@ func TestResolveGoCakeVersion(t *testing.T) {
 			t.Errorf("%s: resolveGoCakeVersion = %q, %v; want %q", c.name, got, err, c.want)
 		}
 	}
-	if defaultGoCakeVersion != "v0.5.1" {
-		t.Fatalf("defaultGoCakeVersion = %q, want the v0.5.1 release", defaultGoCakeVersion)
+	if defaultGoCakeVersion != "v0.6.0" {
+		t.Fatalf("defaultGoCakeVersion = %q, want the v0.6.0 release", defaultGoCakeVersion)
 	}
 	if !usableModuleVersion(defaultGoCakeVersion) {
 		t.Fatalf("defaultGoCakeVersion %q is not a usable module version", defaultGoCakeVersion)

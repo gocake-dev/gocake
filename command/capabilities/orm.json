@@ -36,7 +36,7 @@
     "NewEntity/PatchEntity set every key present in data: {\"done\": false} writes false, while a property a PATCH omits keeps its stored value.",
     "Save returns false when validation or a rule refuses the entity (the errors are on it); SaveOrFail returns an error instead.",
     "Where takes map[string]any{\"Items.done\": false}; Get and FirstOrFail return a not-found error (404) for a missing row.",
-    "Rules run on Save against the database; a refusal is the scaffold's 422. In your own action return validation.NewFailedError(item.Errors()). See the errors topic for validators (SetValidator(orm.DefaultValidator, v)).",
+    "Rules run on Save against the database (and concurrent unique-index races on IsUnique fields map to _isUnique errors); a refusal is the scaffold's 422. In your own action return validation.NewFailedError(item.Errors()). See the errors topic for validators (SetValidator(orm.DefaultValidator, v)).",
     "TimestampBehavior fills the time.Time fields Created and Modified, if the entity has them; TimestampsAt() fills CreatedAt and UpdatedAt."
   ]
 }

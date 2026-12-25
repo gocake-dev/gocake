@@ -13,15 +13,18 @@ import (
 	"github.com/gocake-dev/gocake/console"
 	"github.com/gocake-dev/gocake/core"
 	"github.com/gocake-dev/gocake/event"
+	"github.com/gocake-dev/gocake/jobs"
 	"github.com/gocake-dev/gocake/migrations"
+	"github.com/gocake-dev/gocake/realtime"
 	"github.com/gocake-dev/gocake/routing"
 	"github.com/gocake-dev/gocake/view"
 )
 
 type fullStackPlugin struct {
 	*core.BasePlugin
-	bootstrapped bool
-	eventFired   bool
+	bootstrapped  bool
+	eventFired    bool
+	realtimeWired bool
 }
 
 func (p *fullStackPlugin) Bootstrap(_ context.Context, _ *core.PluginCollection) error {
@@ -68,6 +71,14 @@ func (p *fullStackPlugin) Permissions(reg *authorization.PermissionRegistry) {
 	reg.Register(authorization.PermissionDef{Key: "audit.view", Group: "Audit", Label: "View Audit"})
 }
 
+func (p *fullStackPlugin) Jobs(reg *jobs.Registry) {
+	jobs.Register(reg, "audit.export", func(context.Context, map[string]any) error { return nil })
+}
+
+func (p *fullStackPlugin) Realtime(hub *realtime.Hub) {
+	p.realtimeWired = hub != nil
+}
+
 func (p *fullStackPlugin) Middleware(q *cakehttp.MiddlewareQueue) *cakehttp.MiddlewareQueue {
 	return q.Add(cakehttp.MiddlewareFunc(func(req *cakehttp.ServerRequest, next cakehttp.Handler) (*cakehttp.Response, error) {
 		return next.Handle(req)
@@ -90,6 +101,9 @@ func TestWirePluginsFullStackAndIdempotentWithAddDefaultCommands(t *testing.T) {
 	templates := view.NewTemplates(fstest.MapFS{}, false)
 	migSource := migrations.NewSource()
 	perms := authorization.NewPermissionRegistry()
+	jobReg := jobs.NewRegistry()
+	hub := realtime.NewHub()
+	defer func() { _ = hub.Close() }()
 	mw := cakehttp.NewMiddlewareQueue()
 	cmds := console.NewCommandCollection()
 	container := core.NewContainer(nil)
@@ -102,6 +116,8 @@ func TestWirePluginsFullStackAndIdempotentWithAddDefaultCommands(t *testing.T) {
 		Templates:   templates,
 		Migrations:  migSource,
 		Permissions: perms,
+		Jobs:        jobReg,
+		Realtime:    hub,
 		Middleware:  mw,
 		Commands:    cmds,
 	}); err != nil {
@@ -128,6 +144,12 @@ func TestWirePluginsFullStackAndIdempotentWithAddDefaultCommands(t *testing.T) {
 	}
 	if !perms.Has("audit.view") {
 		t.Error("plugin permissions not registered")
+	}
+	if !jobReg.Has("audit.export") {
+		t.Error("plugin jobs not registered")
+	}
+	if !plug.realtimeWired {
+		t.Error("plugin realtime not wired")
 	}
 	if mw.Count() != 1 {
 		t.Errorf("middleware count = %d, want 1", mw.Count())

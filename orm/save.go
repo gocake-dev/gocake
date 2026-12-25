@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gocake-dev/gocake/database"
+	"github.com/gocake-dev/gocake/database/schema"
 	"github.com/gocake-dev/gocake/datasource"
 	"github.com/gocake-dev/gocake/validation"
 )
@@ -804,14 +805,29 @@ func (t *Table[E]) saveWithNew(ctx context.Context, e *E, o *saveOptions) (bool,
 		err = t.processSave(ctx, e, fields, isNew, o, data)
 	}
 	if err != nil {
-		if owner {
-			journal.rollback()
-		} else if isNew {
+		var uerr writeUniqueViolationError
+		isWriteUnique := errors.As(err, &uerr)
+		if isWriteUnique {
+			err = uerr.err
+		}
+		if isNew {
 			for i, pk := range pks {
 				pk.Set(keys[i])
 			}
 		}
-		if errors.Is(err, errSaveAborted) {
+		mappedUnique := false
+		// When Atomic(false) is used inside an active caller transaction, a failed
+		// write aborts the transaction on PostgreSQL without rolling back to a
+		// savepoint or marking the outer transaction rollback-only; propagate the
+		// database error so the caller does not continue on an aborted transaction.
+		if isWriteUnique && o.checksRules() && !uerr.rulesOverridden && (atomic || !conn.InTransaction(ctx)) {
+			options, _ := data["options"].(Options)
+			mappedUnique = t.mapUniqueViolationToRuleError(ctx, conn, e, isNew, options, err)
+		}
+		if owner {
+			journal.rollback()
+		}
+		if mappedUnique || errors.Is(err, errSaveAborted) {
 			return false, isNew, nil
 		}
 		return false, isNew, err
@@ -854,6 +870,14 @@ func (t *Table[E]) transactionalSave(ctx context.Context, conn *database.Connect
 // errSaveAborted rolls back the transaction of a save that returns false.
 var errSaveAborted = errors.New("orm: save aborted")
 
+type writeUniqueViolationError struct {
+	err             error
+	rulesOverridden bool
+}
+
+func (e writeUniqueViolationError) Error() string { return e.err.Error() }
+func (e writeUniqueViolationError) Unwrap() error { return e.err }
+
 // processSave is Table::_processSave inside the save's transaction:
 // beforeRules, the rules, afterRules, beforeSave, the belongsTo
 // associations, the write, the other associations, then afterSave.
@@ -863,9 +887,12 @@ func (t *Table[E]) processSave(ctx context.Context, e *E, fields []field, isNew 
 	if isNew {
 		mode = RulesCreate
 	}
+	rulesOverridden := false
 	if o.checksRules() {
 		options, _ := data["options"].(Options)
-		ok, err := t.checkRules(ctx, e, mode, options)
+		var ok bool
+		var err error
+		ok, rulesOverridden, err = t.checkRulesState(ctx, e, mode, options)
 		if err != nil {
 			return err
 		}
@@ -897,6 +924,9 @@ func (t *Table[E]) processSave(ctx context.Context, e *E, fields []field, isNew 
 		syncSnapshotDirty(e, fields)
 	}
 	if err := t.write(ctx, e, fields, isNew, o); err != nil {
+		if database.IsUniqueViolation(err) {
+			return writeUniqueViolationError{err: err, rulesOverridden: rulesOverridden}
+		}
 		return err
 	}
 	if err := t.saveAssociations(ctx, e, false, isNew, o); err != nil && (o.isAtomic() || !errors.Is(err, errSaveAborted)) {
@@ -1254,4 +1284,134 @@ func columnValue(v reflect.Value) (any, error) {
 		return nil, nil
 	}
 	return v.Interface(), nil
+}
+
+// mapUniqueViolationToRuleError maps a database unique-constraint violation
+// thrown by write() onto the matching _isUnique application rule on e so
+// concurrent unique races report (false, nil) with field validation errors
+// rather than a 500 error. Tables or columns without an _isUnique rule return
+// false so the database error propagates unchanged.
+func (t *Table[E]) mapUniqueViolationToRuleError(
+	ctx context.Context,
+	conn *database.Connection,
+	e *E,
+	isNew bool,
+	options Options,
+	writeErr error,
+) bool {
+	if !holdsErrors[E]() {
+		return false
+	}
+	t.mu.RLock()
+	rules := t.rules
+	tblSchema := t.schema
+	t.mu.RUnlock()
+	if rules == nil {
+		return false
+	}
+	mode := RulesUpdate
+	if isNew {
+		mode = RulesCreate
+	}
+	allRules, err := rules.rulesOf(mode)
+	if err != nil {
+		return false
+	}
+	var uniqueRules []RuleInvoker[E]
+	for _, r := range allRules {
+		if r.isUnique() {
+			uniqueRules = append(uniqueRules, r)
+		}
+	}
+	if len(uniqueRules) == 0 {
+		return false
+	}
+
+	// When ctx does not carry an outer transaction (Save's own transaction
+	// has already rolled back, avoiding PostgreSQL 25P02 and stale MySQL
+	// REPEATABLE READ snapshots), re-check the _isUnique rules against live rows.
+	// Only map when live re-evaluation actually fails and records an error.
+	if !conn.InTransaction(ctx) {
+		scope := maps.Clone(options)
+		if scope == nil {
+			scope = Options{}
+		}
+		if _, set := scope["repository"]; !set {
+			scope["repository"] = AnyTable(t)
+		}
+		recorded := false
+		for _, r := range uniqueRules {
+			ok, rerr := r.invoke(ctx, e, scope)
+			if rerr == nil && !ok {
+				recorded = true
+			}
+		}
+		return recorded
+	}
+
+	// Inside an outer transaction (where executing SQL on an aborted Postgres
+	// transaction would hit 25P02 and MySQL REPEATABLE READ may not see newly
+	// committed rows), match concrete violated columns from the driver error or
+	// an exact constraint/index entry in cached TableSchema metadata. Never
+	// guess from dirty fields or substring index names when columns are unknown.
+	cols, constraint, isPrimary, ok := database.UniqueViolationTarget(writeErr)
+	if !ok {
+		return false
+	}
+	if len(cols) == 0 && tblSchema != nil && constraint != "" {
+		if c, cerr := tblSchema.Constraint(constraint); cerr == nil {
+			if idx, isIdx := c.(*schema.Index); isIdx {
+				cols = idx.Columns
+				if idx.Type == schema.ConstraintPrimary {
+					isPrimary = true
+				}
+			}
+		} else if idx, ierr := tblSchema.Index(constraint); ierr == nil {
+			cols = idx.Columns
+		}
+	}
+	if len(cols) == 0 && isPrimary {
+		if tblSchema != nil {
+			if pkCols := tblSchema.PrimaryKey(); len(pkCols) > 0 {
+				cols = pkCols
+			}
+		}
+		if len(cols) == 0 {
+			cols = t.primaryKey
+		}
+	}
+	if len(cols) == 0 {
+		return false
+	}
+
+	recorded := false
+	for _, r := range uniqueRules {
+		if len(r.uniqueFields) > 0 {
+			if sameColumnSet(r.uniqueFields, cols) {
+				r.recordFailure(e, nil)
+				recorded = true
+			}
+		} else if len(cols) == 1 && r.ErrorField != "" && strings.EqualFold(cols[0], r.ErrorField) {
+			r.recordFailure(e, nil)
+			recorded = true
+		}
+	}
+	return recorded
+}
+
+func sameColumnSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, ca := range a {
+		if !slices.ContainsFunc(b, func(cb string) bool { return strings.EqualFold(ca, cb) }) {
+			return false
+		}
+	}
+	for _, cb := range b {
+		if !slices.ContainsFunc(a, func(ca string) bool { return strings.EqualFold(ca, cb) }) {
+			return false
+		}
+	}
+	return true
 }

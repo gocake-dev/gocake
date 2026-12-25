@@ -8,7 +8,9 @@ import (
 	"github.com/gocake-dev/gocake/console"
 	"github.com/gocake-dev/gocake/core"
 	"github.com/gocake-dev/gocake/event"
+	"github.com/gocake-dev/gocake/jobs"
 	"github.com/gocake-dev/gocake/migrations"
+	"github.com/gocake-dev/gocake/realtime"
 	"github.com/gocake-dev/gocake/routing"
 	"github.com/gocake-dev/gocake/view"
 )
@@ -22,6 +24,8 @@ type PluginTargets struct {
 	Templates   *view.Templates
 	Migrations  *migrations.Source
 	Permissions *authorization.PermissionRegistry
+	Jobs        *jobs.Registry
+	Realtime    *realtime.Hub
 	Middleware  *cakehttp.MiddlewareQueue
 	Commands    *console.CommandCollection
 }
@@ -36,8 +40,10 @@ type PluginTargets struct {
 //  5. view.PluginTemplates(plugins, targets.Templates) (templates, cells, and slots)
 //  6. migrations.PluginMigrations(plugins, targets.Migrations)
 //  7. authorization.PluginPermissions(plugins, targets.Permissions)
-//  8. cakehttp.PluginMiddleware(plugins, targets.Middleware)
-//  9. console.PluginConsole(plugins, targets.Commands)
+//  8. jobs.PluginJobs(plugins, targets.Jobs)
+//  9. realtime.PluginRealtime(plugins, targets.Realtime)
+//  10. cakehttp.PluginMiddleware(plugins, targets.Middleware)
+//  11. console.PluginConsole(plugins, targets.Commands)
 //
 // Pass app.Plugins() (from *cakehttp.BaseApplication) so installing a plugin
 // only requires app.AddPlugin(...) without manually maintaining separate
@@ -73,6 +79,12 @@ func WirePlugins(ctx context.Context, plugins *core.PluginCollection, targets Pl
 	}
 	if targets.Permissions != nil {
 		authorization.PluginPermissions(plugins, targets.Permissions)
+	}
+	if targets.Jobs != nil {
+		jobs.PluginJobs(plugins, targets.Jobs)
+	}
+	if targets.Realtime != nil {
+		realtime.PluginRealtime(plugins, targets.Realtime)
 	}
 	if targets.Middleware != nil {
 		cakehttp.PluginMiddleware(plugins, targets.Middleware)

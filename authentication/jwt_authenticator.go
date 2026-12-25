@@ -32,10 +32,18 @@ var ErrMissingJWTSecret = errors.New("authentication: you must set SecretKey or 
 type JwtAuthenticatorConfig struct {
 	// Header is the HTTP header carrying the JWT; "Authorization" when empty.
 	Header string
-	// QueryParam is the query parameter carrying the JWT; "token" when empty.
+	// QueryParam is the query parameter carrying the JWT; "token" when empty
+	// unless DisableQueryParam is true.
 	QueryParam string
+	// DisableQueryParam leaves QueryParam empty so query strings are never
+	// inspected for JWTs.
+	DisableQueryParam bool
 	// TokenPrefix is stripped case-insensitively from the token; "bearer" when empty.
 	TokenPrefix string
+	// RequirePrefix requires Header values (when TokenPrefix is non-empty) to
+	// start case-insensitively with TokenPrefix followed by ASCII whitespace
+	// (' ' or '\t') and carry a non-empty trimmed token after it.
+	RequirePrefix bool
 	// Algorithm is the single allowed JWT signing algorithm when not using JWKS;
 	// "HS256" when empty.
 	Algorithm string
@@ -91,7 +99,9 @@ func NewJwtAuthenticator(identifier Identifier, config JwtAuthenticatorConfig) (
 	if config.Header == "" {
 		config.Header = "Authorization"
 	}
-	if config.QueryParam == "" {
+	if config.DisableQueryParam {
+		config.QueryParam = ""
+	} else if config.QueryParam == "" {
 		config.QueryParam = "token"
 	}
 	if config.TokenPrefix == "" {
@@ -142,7 +152,7 @@ func (j *JwtAuthenticator) Payload(req ...*cakehttp.ServerRequest) (map[string]a
 		}
 		return maps.Clone(j.payload), nil
 	}
-	token, ok := extractToken(req[0], j.config.Header, j.config.QueryParam, j.config.TokenPrefix)
+	token, ok := extractToken(req[0], j.config.Header, j.config.QueryParam, j.config.TokenPrefix, j.config.RequirePrefix)
 	if !ok {
 		j.payload = nil
 		return nil, nil

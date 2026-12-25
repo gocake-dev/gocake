@@ -49,17 +49,168 @@ const (
 // work in a new transaction that sees the other request's row. CakePHP
 // has no such helper; its callers inspect the PDOException's SQLSTATE.
 func IsUniqueViolation(err error) bool {
-	if sqliteErr, ok := errors.AsType[*sqlite.Error](err); ok {
+	_, _, _, ok := UniqueViolationTarget(err)
+	return ok
+}
+
+// UniqueViolationTarget extracts the violated column names, constraint/index
+// name, and primary-key flag from a driver unique-constraint error across
+// SQLite, MySQL/MariaDB, and PostgreSQL. When err is not a unique violation,
+// ok is false.
+func UniqueViolationTarget(err error) (columns []string, constraint string, isPrimary bool, ok bool) {
+	if sqliteErr, match := errors.AsType[*sqlite.Error](err); match {
 		code := sqliteErr.Code()
-		return code == sqliteConstraintUnique || code == sqliteConstraintPrimaryKey
+		if code != sqliteConstraintUnique && code != sqliteConstraintPrimaryKey {
+			return nil, "", false, false
+		}
+		isPrimary = code == sqliteConstraintPrimaryKey || strings.Contains(sqliteErr.Error(), "PRIMARY KEY constraint failed")
+		msg := sqliteErr.Error()
+		if _, after, found := strings.Cut(msg, "UNIQUE constraint failed: "); found {
+			if idx := strings.LastIndex(after, " ("); idx >= 0 && strings.HasSuffix(after, ")") {
+				after = after[:idx]
+			}
+			after = strings.TrimSpace(after)
+			if rest, hasIdx := strings.CutPrefix(after, "index '"); hasIdx {
+				if end := strings.IndexByte(rest, '\''); end >= 0 {
+					constraint = rest[:end]
+				}
+			} else {
+				for part := range strings.SplitSeq(after, ",") {
+					part = strings.TrimSpace(part)
+					if _, col, hasDot := strings.Cut(part, "."); hasDot {
+						part = col
+					}
+					part = strings.Trim(part, "\"`[]")
+					if part != "" {
+						columns = append(columns, part)
+					}
+				}
+			}
+		}
+		return columns, constraint, isPrimary, true
 	}
-	if mysqlErr, ok := errors.AsType[*mysql.MySQLError](err); ok {
-		return mysqlErr.Number == mysqlDuplicateEntry
+	if mysqlErr, match := errors.AsType[*mysql.MySQLError](err); match {
+		if mysqlErr.Number != mysqlDuplicateEntry {
+			return nil, "", false, false
+		}
+		msg := mysqlErr.Message
+		if idx := strings.LastIndex(msg, " for key "); idx >= 0 {
+			key := strings.TrimSpace(msg[idx+len(" for key "):])
+			key = strings.Trim(key, "'`\"")
+			if dot := strings.LastIndexByte(key, '.'); dot >= 0 {
+				key = key[dot+1:]
+				key = strings.Trim(key, "'`\"")
+			}
+			constraint = key
+			isPrimary = strings.EqualFold(constraint, "PRIMARY")
+		}
+		return nil, constraint, isPrimary, true
 	}
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
-		return pgErr.Code == postgresUniqueViolation
+	if pgErr, match := errors.AsType[*pgconn.PgError](err); match {
+		if pgErr.Code != postgresUniqueViolation {
+			return nil, "", false, false
+		}
+		constraint = pgErr.ConstraintName
+		if _, after, found := strings.Cut(pgErr.Detail, "Key ("); found {
+			if keyList, _, found := strings.Cut(after, ")=("); found {
+				columns = parseUniqueKeyColumns(keyList)
+			}
+		}
+		return columns, constraint, false, true
 	}
-	return false
+	return nil, "", false, false
+}
+
+func parseUniqueKeyColumns(raw string) []string {
+	var parts []string
+	depth := 0
+	start := 0
+	for i := range len(raw) {
+		switch raw[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				parts = append(parts, raw[start:i])
+				start = i + 1
+			}
+		}
+	}
+	parts = append(parts, raw[start:])
+	var cols []string
+	for _, p := range parts {
+		col := extractColumnIdent(p)
+		if col == "" {
+			return nil
+		}
+		cols = append(cols, col)
+	}
+	return cols
+}
+
+func extractColumnIdent(expr string) string {
+	s := strings.TrimSpace(expr)
+	for {
+		if hasBalancedOuterParens(s) {
+			s = strings.TrimSpace(s[1 : len(s)-1])
+			continue
+		}
+		if open := strings.IndexByte(s, '('); open > 0 && isIdentWord(s[:open]) && hasBalancedOuterParens(s[open:]) {
+			s = strings.TrimSpace(s[open+1 : len(s)-1])
+			continue
+		}
+		if idx := strings.Index(s, "::"); idx >= 0 {
+			s = strings.TrimSpace(s[:idx])
+			continue
+		}
+		break
+	}
+	s = strings.Trim(s, "\"`")
+	if !isIdentWord(s) {
+		return ""
+	}
+	return s
+}
+
+func hasBalancedOuterParens(s string) bool {
+	if len(s) < 2 || s[0] != '(' || s[len(s)-1] != ')' {
+		return false
+	}
+	depth := 0
+	for i := range len(s) {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 && i < len(s)-1 {
+				return false
+			}
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0
+}
+
+func isIdentWord(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if !isAlpha && (i == 0 || !isDigit) {
+			return false
+		}
+	}
+	return true
 }
 
 // IsForeignKeyViolation reports whether err, or an error it wraps, is a

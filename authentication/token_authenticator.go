@@ -15,6 +15,10 @@ type TokenAuthenticatorConfig struct {
 	// TokenPrefix is an optional case-insensitive prefix stripped from the token
 	// before trimming surrounding whitespace (e.g. "Bearer", "identity", "dipper_").
 	TokenPrefix string
+	// RequirePrefix requires Header values (when TokenPrefix is non-empty) to
+	// start case-insensitively with TokenPrefix followed by ASCII whitespace
+	// (' ' or '\t') and carry a non-empty trimmed token after it.
+	RequirePrefix bool
 }
 
 // TokenAuthenticator authenticates a request using a token in an HTTP header
@@ -41,7 +45,7 @@ func (t *TokenAuthenticator) SetIdentifier(id Identifier) { t.identifier = id }
 // Authenticate extracts the token from the configured header or query param and
 // passes it to the identifier under CredentialToken.
 func (t *TokenAuthenticator) Authenticate(req *cakehttp.ServerRequest) (*Result, error) {
-	token, ok := extractToken(req, t.config.Header, t.config.QueryParam, t.config.TokenPrefix)
+	token, ok := extractToken(req, t.config.Header, t.config.QueryParam, t.config.TokenPrefix, t.config.RequirePrefix)
 	if !ok {
 		return NewResult(nil, StatusFailureCredentialsMissing), nil
 	}
@@ -61,14 +65,18 @@ func (t *TokenAuthenticator) Authenticate(req *cakehttp.ServerRequest) (*Result,
 func (t *TokenAuthenticator) UnauthorizedChallenge(_ *cakehttp.ServerRequest) error { return nil }
 
 // extractToken reads a token from header (taking precedence) or queryParam,
-// stripping prefix case-insensitively when configured.
-func extractToken(req *cakehttp.ServerRequest, header, queryParam, prefix string) (string, bool) {
+// stripping prefix case-insensitively when configured. When requirePrefix is
+// true and prefix is non-empty, header values must start case-insensitively
+// with prefix followed by ASCII whitespace (' ' or '\t') and carry a non-empty
+// trimmed token after it.
+func extractToken(req *cakehttp.ServerRequest, header, queryParam, prefix string, requirePrefix bool) (string, bool) {
 	var token string
-	var found bool
+	var found, fromHeader bool
 	if header != "" {
 		if h := req.HeaderLine(header); h != "" {
 			token = h
 			found = true
+			fromHeader = true
 		}
 	}
 	if !found && queryParam != "" {
@@ -80,10 +88,37 @@ func extractToken(req *cakehttp.ServerRequest, header, queryParam, prefix string
 	if !found {
 		return "", false
 	}
+	if requirePrefix && fromHeader && prefix != "" {
+		return extractPrefixedHeaderToken(token, prefix)
+	}
+	if requirePrefix && !fromHeader {
+		token = strings.TrimSpace(token)
+		return token, token != ""
+	}
 	if prefix != "" {
 		token = stripTokenPrefix(token, prefix)
 	}
 	return token, true
+}
+
+func extractPrefixedHeaderToken(headerVal, prefix string) (string, bool) {
+	p := strings.TrimRight(prefix, " \t")
+	if p == "" {
+		tok := strings.TrimSpace(headerVal)
+		return tok, tok != ""
+	}
+	if len(headerVal) <= len(p) || !strings.EqualFold(headerVal[:len(p)], p) {
+		return "", false
+	}
+	sep := headerVal[len(p)]
+	if sep != ' ' && sep != '\t' {
+		return "", false
+	}
+	tok := strings.TrimSpace(headerVal[len(p)+1:])
+	if tok == "" {
+		return "", false
+	}
+	return tok, true
 }
 
 // stripTokenPrefix removes a case-insensitive leading prefix and trims whitespace.

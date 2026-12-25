@@ -31,6 +31,7 @@ Run `cake deploy check` before shipping a release to verify production invariant
 - `DATABASE_URL` is configured (or an explicit DB ping hook/connection is provided) and the database responds to a connectivity ping.
 - No pending database migrations remain unapplied (via `MigrationSource` or `PendingMigrations`, skipped if neither is configured).
 - Mailer transport is not `debug`, `memory`, or unset (`warn` by default; `fail` when `--strict` is set).
+- Optional `CheckOptions.CustomChecks` (`[]func(ctx context.Context) CheckItem`) run with a timeout-bounded context and append application- or plugin-specific checks to the report.
 
 ```shell
 cake deploy check
@@ -56,6 +57,36 @@ func CheckProductionConfig(
 		PendingMigrations: pendingMigrations,
 	})
 	return report, report.OK(true)
+}
+```
+
+Register custom preflight checks (such as Redis, object storage, or external
+webhook secrets) via `CheckOptions.CustomChecks`:
+
+```go
+// CheckProductionWithCustomProbes appends application-specific preflight checks
+// (each executed with a timeout-bounded context) to the standard CheckReport.
+func CheckProductionWithCustomProbes(
+	ctx context.Context,
+	opts deploy.CheckOptions,
+	pingRedis func(context.Context) error,
+) deploy.CheckReport {
+	opts.CustomChecks = append(opts.CustomChecks, func(probeCtx context.Context) deploy.CheckItem {
+		if err := pingRedis(probeCtx); err != nil {
+			return deploy.CheckItem{
+				Name:        "redis",
+				Status:      deploy.StatusFail,
+				Message:     err.Error(),
+				Remediation: "Verify REDIS_URL connectivity and firewall rules.",
+			}
+		}
+		return deploy.CheckItem{
+			Name:    "redis",
+			Status:  deploy.StatusPass,
+			Message: "Redis connection succeeded",
+		}
+	})
+	return deploy.Check(ctx, opts)
 }
 ```
 

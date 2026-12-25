@@ -495,7 +495,8 @@ you can configure `scaffold.Scaffold[E]` directly:
   `BelongsToMany` selects and rejects any other submitted ID; `AfterSave`
   runs side effects with the saved `*E`.
 - `Filters`: declare exact-match dropdown filters (`scaffold.FilterExact`)
-  or substring search filters (`scaffold.FilterSearch`) to render a Bootstrap
+  or case-insensitive substring search filters (`scaffold.FilterSearch`,
+  portable across SQLite, PostgreSQL, and MySQL) to render a Bootstrap
   filter bar on `index` and apply validated `WHERE` clauses automatically.
 - **Named UI slots**: the built-in `Scaffolds/*.html` templates expose
   `scaffold.index.actions` / `<scope>.index.actions`,
@@ -551,8 +552,10 @@ Custom actions on a scaffolded controller can reuse the scaffold's `ScopeQuery`
 and `Authorize` configuration without duplicating policy checks via
 `c.ScopedFind(ctx, c)` (collection queries) and `c.LoadAuthorized(ctx, c, action, id)`
 (single-record member actions and sub-resources; the lookup runs through the
-member scope, so a record of another tenant is not found). The write policy
-does not cover custom actions: they enforce their own authorization. Bootstrap a template-free JSON
+member scope, so a record of another tenant is not found). `LoadAuthorized`
+enforces the write policy before any lookup when `action` is `"add"`, `"edit"`,
+or `"delete"`, and requires `Authorize` (or `AllowPublicWrites`) for any custom
+non-read action (`action != "index" && action != "view"`). Bootstrap a template-free JSON
 API skeleton with `gocake new --api <app>`.
 
 ```go

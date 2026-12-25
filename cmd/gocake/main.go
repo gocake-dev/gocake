@@ -27,7 +27,7 @@ var templateFS embed.FS
 // the running binary does not record a usable framework version (a development
 // checkout, `go run ./cmd/gocake`, or a build with a replace directive). Bump
 // it with every release.
-const defaultGoCakeVersion = "v0.5.1"
+const defaultGoCakeVersion = "v0.6.0"
 
 // goCakeVersionEnv names the environment variable that overrides the GoCake
 // version written to a generated go.mod (the --gocake-version flag wins).

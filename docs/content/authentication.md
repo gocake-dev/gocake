@@ -71,6 +71,22 @@ func NewAppAuthProvider(users *orm.Table[User]) authentication.ServiceProvider {
 }
 ```
 
+`NewBearerProvider` enforces `Authorization: Bearer <token>` (`RequirePrefix: true`).
+To support multiple revocable hashed API tokens per user without adding a token
+column on the users table, set `UseTokenStore: true` on `BearerAuthConfig` (backed
+by `CreateAuthTokens` / `TokenStore.Verify`):
+
+```go
+// NewMultiTokenBearerProvider authenticates multiple revocable hashed API tokens
+// per user against TokenStore (gocake_auth_tokens) with Authorization: Bearer <token>.
+func NewMultiTokenBearerProvider(users *orm.Table[User]) authentication.ServiceProvider {
+	return authentication.NewBearerProvider(users, authentication.BearerAuthConfig{
+		UseTokenStore: true,
+		Finder:        "active",
+	})
+}
+```
+
 ## Sessions with ORM entities (`PrimaryKeySessionAuthenticator` vs `SessionAuthenticator`)
 
 `cakehttp.Session` JSON-encodes stored session values, so persisting a typed Go
@@ -227,9 +243,11 @@ func SetupAccountFlows(
 
 For pure JSON API backends (such as SPA or mobile clients),
 `authentication.NewJWTFlow[U]` combines HS256 Bearer JWT authentication
-(checking live user state and `token_version` revocation on every request),
-single-use rotating refresh tokens with family replay detection via
-`TokenStore`, and optional revocable per-user API keys (`EnableAPIKeys: true`):
+(requiring `Authorization: Bearer <token>` and disabling `?token=` query tokens
+by default unless `AllowQueryToken: true` is set, while checking live user state
+and `token_version` revocation on every request), single-use rotating refresh
+tokens with family replay detection via `TokenStore`, and optional revocable
+per-user API keys (`EnableAPIKeys: true`):
 
 ```go
 // NewHeadlessJWTFlow configures HS256 access tokens, rotating hashed refresh
