@@ -102,6 +102,10 @@ type JWTFlowConfig struct {
 	TokenVersionField string
 	// PasswordHasher overrides DefaultPasswordHasher (bcrypt cost 10).
 	PasswordHasher PasswordHasher
+	// AllowQueryToken opts into accepting JWTs from the `?token=` query
+	// parameter in addition to `Authorization: Bearer <token>`. Defaults to
+	// false so tokens are not accepted in URLs.
+	AllowQueryToken bool
 	// EnableAPIKeys adds a TokenStore-backed authenticator accepting
 	// `Authorization: ApiKey <token>` or `X-API-Key: <token>` for TokenPurposeAPIToken.
 	EnableAPIKeys bool
@@ -125,6 +129,7 @@ type JWTFlow[E any] struct {
 	tokenVersionField string
 	hasRole           bool
 	hasTokenVersion   bool
+	allowQueryToken   bool
 	enableAPIKeys     bool
 	hasher            PasswordHasher
 	extraAuths        func(req *cakehttp.ServerRequest) []Authenticator
@@ -193,6 +198,7 @@ func NewJWTFlow[E any](usersTable *orm.Table[E], cfg JWTFlowConfig) *JWTFlow[E] 
 		tokenVersionField: tvField,
 		hasRole:           orm.HasColumn(probe, roleField),
 		hasTokenVersion:   orm.HasColumn(probe, tvField),
+		allowQueryToken:   cfg.AllowQueryToken,
 		enableAPIKeys:     cfg.EnableAPIKeys,
 		hasher:            hasher,
 		extraAuths:        cfg.ExtraAuthenticators,
@@ -229,9 +235,11 @@ func (f *JWTFlow[E]) ServiceProvider() ServiceProvider {
 			Resolver:   resolver,
 		})
 		jwtCfg := JwtAuthenticatorConfig{
-			SecretKey:     f.signingKey(),
-			UseIdentifier: true,
-			SubjectKey:    "sub",
+			SecretKey:         f.signingKey(),
+			UseIdentifier:     true,
+			SubjectKey:        "sub",
+			DisableQueryParam: !f.allowQueryToken,
+			RequirePrefix:     true,
 		}
 		if f.hasTokenVersion {
 			jwtCfg.TokenVersionClaim = "ver"

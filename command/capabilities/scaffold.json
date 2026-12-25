@@ -37,11 +37,11 @@
   "notes": [
     "Embed *scaffold.Scaffold[E]. NewAPI answers JSON; New also HTML.",
     "Writes are opt-in: add/edit/delete are 403 without Writes, Authorize (or AllowPublicWrites) and, for add/edit, a field allowlist.",
-    "AddFields/EditFields override FormFields per action. The primary key, created/modified and hidden fields are never writable.",
-    "BindScaffold sets ScopeQuery, ScopeMember and Authorize from the policy and stamps ownerField on add; it does not enable writes.",
-    "Reads load only ReadAssociations. A writable foreign key or belongsToMany needs AssociationOptions; other values are 422.",
-    "?page, ?limit (default 20, max 100), ?sort, ?direction; past the end: 404. Order: []paging.Order{{Field: \"Items.id\", Direction: paging.Asc}}. Filter Mode: exact, or scaffold.FilterSearch.",
-    "JSON: index {\"items\":[],\"paging\":{}}, view/add(201)/edit {\"item\":{}}, delete {\"deleted\":true} or 204 (DeleteNoContent), 422 {\"errors\":{field:{rule:message}}}. StrictJSON refuses unknown or unwritable properties (422).",
-    "Routes: routing.Resources via b.Resources(\"Items\", routing.ResourceOptions{ID: routing.IDPattern}, nil). Custom actions: ScopedFind, LoadAuthorized (does not check Writes)."
+    "AddFields/EditFields override FormFields. Primary key, created/modified and hidden fields are never writable.",
+    "BindScaffold sets ScopeQuery, ScopeMember and Authorize from policy and stamps ownerField on add; it does not enable writes.",
+    "Reads load only ReadAssociations. Writable FKs/belongsToMany need AssociationOptions; other values are 422.",
+    "?page, ?limit (default 20, max 100), ?sort, ?direction; past end: 404. Order: []paging.Order{{Field: \"Items.id\", Direction: paging.Asc}}. Filter Mode: exact, or case-insensitive scaffold.FilterSearch.",
+    "JSON: index {\"items\":[],\"paging\":{}}, view/add(201)/edit {\"item\":{}}, delete {\"deleted\":true} or 204 (DeleteNoContent), 422 {\"errors\":{field:{rule:message}}}. StrictJSON refuses unknown/unwritable properties (422).",
+    "Routes: routing.Resources via b.Resources(\"Items\", routing.ResourceOptions{ID: routing.IDPattern}, nil). Custom actions: ScopedFind, LoadAuthorized (checks Writes/Authorize on mutations)."
   ]
 }

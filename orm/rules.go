@@ -69,6 +69,13 @@ type RuleInvoker[E any] struct {
 	Options Options
 	// unkeyed rules were made by the checker and added without a name.
 	unkeyed bool
+	// uniqueFields holds the columns of a rule built by IsUnique so
+	// concurrent database unique-index violations can map back to the rule.
+	uniqueFields []string
+}
+
+func (r RuleInvoker[E]) isUnique() bool {
+	return r.Name == "_isUnique" || len(r.uniqueFields) > 0
 }
 
 // key is the name the rule is added under, "" for none.
@@ -99,6 +106,11 @@ func (r RuleInvoker[E]) invoke(ctx context.Context, entity *E, scope Options) (b
 	if err != nil || ok {
 		return ok, err
 	}
+	r.recordFailure(entity, failure)
+	return false, nil
+}
+
+func (r RuleInvoker[E]) recordFailure(entity *E, failure *RuleFailure) {
 	message := r.Message
 	switch {
 	case failure != nil:
@@ -125,7 +137,6 @@ func (r RuleInvoker[E]) invoke(ctx context.Context, entity *E, scope Options) (b
 			h.SetInvalidField(field, v)
 		}
 	}
-	return false, nil
 }
 
 // ruleOptionsKey is the context key of the options a rule runs with.
@@ -319,7 +330,14 @@ func (c *RulesChecker[E]) IsUnique(fields []string, message string) RuleInvoker[
 	if message == "" {
 		message = "This value is already in use"
 	}
-	return RuleInvoker[E]{Name: "_isUnique", ErrorField: fields[0], Message: message, unkeyed: true, Rule: rule}
+	return RuleInvoker[E]{
+		Name:         "_isUnique",
+		ErrorField:   fields[0],
+		Message:      message,
+		unkeyed:      true,
+		uniqueFields: slices.Clone(fields),
+		Rule:         rule,
+	}
 }
 
 // IsUniqueConfig is the options of CakePHP's IsUnique rule object.

@@ -146,3 +146,12 @@ func NewHeadlessJWTFlow(users *orm.Table[User], secret []byte) *authentication.J
 		EnableAPIKeys: true,
 	})
 }
+
+// NewMultiTokenBearerProvider authenticates multiple revocable hashed API tokens
+// per user against TokenStore (gocake_auth_tokens) with Authorization: Bearer <token>.
+func NewMultiTokenBearerProvider(users *orm.Table[User]) authentication.ServiceProvider {
+	return authentication.NewBearerProvider(users, authentication.BearerAuthConfig{
+		UseTokenStore: true,
+		Finder:        "active",
+	})
+}

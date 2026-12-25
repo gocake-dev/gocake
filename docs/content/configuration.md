@@ -326,10 +326,13 @@ without a method has nothing to do for that hook.
 | migrations | `Migrations(*migrations.Source)` (`migrations.MigrationsPlugin`) | `migrations.PluginMigrations` (auto-wired by `command.AddDefaultCommands`; isolated `<plugin>_phinxlog` schema tables via `Migrations.MigrateAll` or CLI `cake migrations migrate --all` / `status --all`) |
 | templates | `Templates() fs.FS` (`view.TemplatesPlugin`), optional `Cells(*view.Templates)` (`view.CellsPlugin`), `Slots(*view.Templates)` (`view.SlotsPlugin`) | `view.PluginTemplates` |
 | permissions | `Permissions(*authorization.PermissionRegistry)` (`authorization.PermissionsPlugin`) | `authorization.PluginPermissions` |
+| jobs | `Jobs(*jobs.Registry)` (`jobs.JobsPlugin`) | `jobs.PluginJobs` |
+| realtime | `Realtime(*realtime.Hub)` (`realtime.RealtimePlugin`) | `realtime.PluginRealtime` |
 
 Use `command.WirePlugins(ctx, app.Plugins(), command.PluginTargets{...})` to
 fan out all enabled plugin hooks (bootstrap, services, events, routes,
-templates/cells/slots, migrations, permissions, middleware, and console) in a
+templates/cells/slots, migrations, permissions, jobs, realtime, middleware, and
+console) in a
 single startup call, and `command.AddDefaultCommands` automatically wires
 `migrations.PluginMigrations` and `console.PluginConsole` whenever `app`
 implements `core.PluginApplication`.

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gocake-dev/gocake/console"
 	"github.com/gocake-dev/gocake/console/consoletest"
@@ -452,6 +453,77 @@ func TestCheckRedactsCredentialsInBaseURLAndMailerDSN(t *testing.T) {
 		}
 		if strings.Contains(item.Message, tc.secret) || strings.Contains(item.Remediation, tc.secret) {
 			t.Fatalf("MAILER_URL=%q leaked secret in item: %+v", tc.raw, item)
+		}
+	}
+}
+
+func TestCheckCustomChecksExecutionAndTimeoutContext(t *testing.T) {
+	opts := validCheckOptions(validProdEnv())
+	opts.Timeout = 150 * time.Millisecond
+	opts.CustomChecks = []func(context.Context) deploy.CheckItem{
+		nil,
+		func(ctx context.Context) deploy.CheckItem {
+			dl, ok := ctx.Deadline()
+			if !ok || time.Until(dl) > 200*time.Millisecond {
+				return deploy.CheckItem{Name: "redis", Status: deploy.StatusFail, Message: "missing timeout deadline"}
+			}
+			return deploy.CheckItem{Name: "redis", Status: deploy.StatusPass, Message: "Redis reachable"}
+		},
+		func(context.Context) deploy.CheckItem {
+			return deploy.CheckItem{Name: "object_storage", Status: deploy.StatusWarn, Message: "S3 bucket lifecycle rule unset"}
+		},
+	}
+
+	report := deploy.Check(context.Background(), opts)
+	if redisItem, ok := report.Find("redis"); !ok || redisItem.Status != deploy.StatusPass {
+		t.Fatalf("redis custom check = %+v, ok=%v", redisItem, ok)
+	}
+	if s3Item, ok := report.Find("object_storage"); !ok || s3Item.Status != deploy.StatusWarn {
+		t.Fatalf("object_storage custom check = %+v, ok=%v", s3Item, ok)
+	}
+	if !report.OK(false) {
+		t.Fatalf("expected non-strict OK=true with custom warning, items=%+v", report.Items)
+	}
+	if report.OK(true) {
+		t.Fatalf("expected strict OK=false with custom warning, items=%+v", report.Items)
+	}
+
+	opts.CustomChecks = append(opts.CustomChecks, func(context.Context) deploy.CheckItem {
+		return deploy.CheckItem{Name: "stripe_webhook_secret", Status: deploy.StatusFail, Message: "STRIPE_WEBHOOK_SECRET missing"}
+	})
+	failReport := deploy.Check(context.Background(), opts)
+	if failReport.OK(false) {
+		t.Fatalf("expected OK=false when custom check fails, items=%+v", failReport.Items)
+	}
+
+	// L5 regression: panicking custom check and unknown/empty CheckStatus fail closed.
+	panicOpts := validCheckOptions(validProdEnv())
+	panicOpts.CustomChecks = []func(context.Context) deploy.CheckItem{
+		func(context.Context) deploy.CheckItem {
+			panic("redis client nil pointer")
+		},
+	}
+	panicReport := deploy.Check(context.Background(), panicOpts)
+	if panicReport.OK(false) {
+		t.Fatalf("expected panicking custom check to fail report, items=%+v", panicReport.Items)
+	}
+	if pItem, ok := panicReport.Find("custom_check_1"); !ok || pItem.Status != deploy.StatusFail || !strings.Contains(pItem.Message, "panicked") {
+		t.Fatalf("panicking custom check item = %+v, ok=%v", pItem, ok)
+	}
+
+	for _, badStatus := range []deploy.CheckStatus{"", "ok", "green"} {
+		badOpts := validCheckOptions(validProdEnv())
+		badOpts.CustomChecks = []func(context.Context) deploy.CheckItem{
+			func(context.Context) deploy.CheckItem {
+				return deploy.CheckItem{Name: "custom_status", Status: badStatus, Message: "probe"}
+			},
+		}
+		badReport := deploy.Check(context.Background(), badOpts)
+		if badReport.OK(false) || badReport.OK(true) {
+			t.Fatalf("custom check with unknown status %q failed open: %+v", badStatus, badReport.Items)
+		}
+		if bItem, ok := badReport.Find("custom_status"); !ok || bItem.Status != deploy.StatusFail {
+			t.Fatalf("coerced custom check item = %+v, ok=%v", bItem, ok)
 		}
 	}
 }

@@ -126,6 +126,59 @@ func TestJWTFlowLifecycleAndRequireAuthController(t *testing.T) {
 		t.Fatalf("unauth err = %v, want ErrUnauthenticated", err)
 	}
 
+	// By default JWTFlow rejects ?token=, bare tokens, and malformed Bearer prefixes.
+	for _, bad := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, "/protected?token="+pair2.AccessToken, nil),
+		func() *http.Request {
+			r := httptest.NewRequest(http.MethodGet, "/protected", nil)
+			r.Header.Set("Authorization", pair2.AccessToken)
+			return r
+		}(),
+		func() *http.Request {
+			r := httptest.NewRequest(http.MethodGet, "/protected", nil)
+			r.Header.Set("Authorization", "Bearer"+pair2.AccessToken)
+			return r
+		}(),
+		func() *http.Request {
+			r := httptest.NewRequest(http.MethodGet, "/protected", nil)
+			r.Header.Set("Authorization", "Bearer   ")
+			return r
+		}(),
+	} {
+		if _, err := queue.RunContext(ctx, cakehttp.NewServerRequest(bad), factory); !errors.Is(err, authentication.ErrUnauthenticated) {
+			t.Fatalf("expected ErrUnauthenticated for %s %q, got %v", bad.URL.String(), bad.Header.Get("Authorization"), err)
+		}
+	}
+
+	for _, hdr := range []string{"Bearer " + pair2.AccessToken, "bearer " + pair2.AccessToken, "BEARER\t" + pair2.AccessToken} {
+		raw := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		raw.Header.Set("Authorization", hdr)
+		resp, err := queue.RunContext(ctx, cakehttp.NewServerRequest(raw), factory)
+		if err != nil || resp.StatusCode() != http.StatusOK {
+			t.Fatalf("header %q = (%v, %v), want 200", hdr, resp, err)
+		}
+	}
+
+	// Opting into AllowQueryToken enables ?token= while keeping RequirePrefix on headers.
+	queryFlow := authentication.NewJWTFlow(users, authentication.JWTFlowConfig{
+		Secret:          []byte("test-jwt-flow-secret"),
+		Finder:          "active",
+		AllowQueryToken: true,
+	})
+	queryQueue := cakehttp.NewMiddlewareQueue(
+		routing.NewRoutingMiddleware(routes),
+		authentication.NewMiddleware(queryFlow.ServiceProvider()),
+	)
+	queryReq := cakehttp.NewServerRequest(httptest.NewRequest(http.MethodGet, "/protected?token="+pair2.AccessToken, nil))
+	if resp, err := queryQueue.RunContext(ctx, queryReq, factory); err != nil || resp.StatusCode() != http.StatusOK {
+		t.Fatalf("AllowQueryToken ?token= = (%v, %v), want 200", resp, err)
+	}
+	bareWithOptIn := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	bareWithOptIn.Header.Set("Authorization", pair2.AccessToken)
+	if _, err := queryQueue.RunContext(ctx, cakehttp.NewServerRequest(bareWithOptIn), factory); !errors.Is(err, authentication.ErrUnauthenticated) {
+		t.Fatalf("AllowQueryToken bare header err = %v, want ErrUnauthenticated", err)
+	}
+
 	rawAuth := httptest.NewRequest(http.MethodGet, "/protected", nil)
 	rawAuth.Header.Set("Authorization", "Bearer "+pair2.AccessToken)
 	authReq := cakehttp.NewServerRequest(rawAuth)
